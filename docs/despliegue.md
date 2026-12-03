@@ -189,8 +189,9 @@ ejemplo para local.
 2. En _Settings → API Keys_ copiar **Cloud name**, **API Key** y **API Secret**.
    No hace falta crear un _upload preset_: las subidas van firmadas por el
    backend.
-3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_,
-   entorno _Production_):
+3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_),
+   en los entornos _Production_ **y** _Preview_ (con `RETIRO_IP_SALT` y
+   `DATABASE_URL` distintos en Preview, ver la sección 8):
 
 | Variable                | Valor                                  |
 | ----------------------- | -------------------------------------- |
@@ -369,6 +370,70 @@ A tener en cuenta:
 - El rollback **no revierte la base de datos**. Una migración que solo agrega
   tablas o columnas no estorba al código anterior; si hay que deshacerla,
   usar su script de `database/rollbacks/` o restaurar la branch de respaldo.
+
+## 8. Entorno Preview (vistas previas de los PR)
+
+Vercel construye un despliegue _Preview_ del backend y del frontend por cada
+rama y PR. Ese backend corre el código **todavía sin revisar** y debe estar
+aislado de producción.
+
+### Base de datos propia: branch `preview` de Neon
+
+**Problema actual:** `DATABASE_URL` tiene el mismo valor en Production y en
+Preview, así que cada vista previa lee y **escribe** en la base de
+producción. Probar un PR en su vista previa (crear un evento, aprobar una
+solicitud, subir una foto) cambia datos reales, y un PR con una migración
+pendiente corre contra un esquema que no es el suyo.
+
+**Cómo debe quedar:**
+
+1. En Neon, _Branches → Create branch_ desde la rama de producción, con el
+   nombre `preview`. Copiar su cadena de conexión **pooled**.
+   - La branch nace con una copia de los datos de producción (incluidos datos
+     personales de alumnos): tratarla con el mismo cuidado y no compartir su
+     cadena de conexión.
+   - Se puede reiniciar desde producción cuando haga falta (_Reset from
+     parent_), pero eso descarta todo lo que se haya probado en ella.
+2. Mantener la migración al día: toda migración nueva se aplica **primero** en
+   `preview` (ahí se prueba con la vista previa del PR) y después en
+   producción, antes del merge (sección 7).
+3. En el proyecto **backend** de Vercel → _Settings → Environment Variables_:
+   - editar la `DATABASE_URL` actual y dejarla **solo** en _Production_;
+   - agregar otra `DATABASE_URL` **solo** en _Preview_ con la cadena de la
+     branch `preview`.
+4. Redesplegar una vista previa y comprobar en sus _logs_ o con un dato de
+   prueba que no aparece en producción.
+
+### Variables que deben existir también en Preview
+
+| Variable                                                               | En Preview                           |
+| ---------------------------------------------------------------------- | ------------------------------------ |
+| `DATABASE_URL`                                                         | **distinta**: la branch `preview`    |
+| `RETIRO_IP_SALT`                                                       | **distinta**: `openssl rand -hex 32` |
+| `STORAGE_PROVIDER`                                                     | `cloudinary`                         |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | las mismas que en Production         |
+| `JWT_SECRET`, `CORS_ORIGINS`, `NODE_ENV`, `ADMIN_EMAILS`               | como hoy                             |
+
+**Por qué:** las vistas previas corren con `NODE_ENV=production`, igual que
+producción, así que el backend aplica las mismas validaciones al arrancar:
+sin `RETIRO_IP_SALT` (mínimo 16 caracteres), con `STORAGE_PROVIDER` distinto
+de `cloudinary` o sin alguna de las tres credenciales de Cloudinary, **la
+función no arranca** y la vista previa del PR queda caída (todas las rutas
+responden 500). Es justo lo que pasó en producción con el PR #27; en Preview
+se ve antes del merge, que es para lo que sirve.
+
+`RETIRO_IP_SALT` va con **otro valor** en Preview: el código de una vista
+previa todavía no está revisado, y si llegara a exponer su sal no debe servir
+para calcular los hashes de IP de producción. Además, al tener bases
+distintas, compartir la sal no aporta nada.
+
+Cloudinary puede ser la misma cuenta: los nombres de archivo llevan un UUID y
+no chocan. Las fotos que se suban desde una vista previa quedan registradas en
+la base `preview`, así que su limpieza de huérfanas se corre con la
+`DATABASE_URL` de esa branch.
+
+Las variables de Vercel solo llegan a los despliegues creados **después** de
+guardarlas: tras cambiarlas, redesplegar la vista previa.
 
 ---
 
