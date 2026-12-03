@@ -7,6 +7,11 @@ import { LoginPage } from './pages/LoginPage.js';
 import { CompleteProfilePage } from './pages/CompleteProfilePage.js';
 import { MentorDashboardPage } from './pages/MentorDashboardPage.js';
 import { AdminDashboardPage } from './pages/AdminDashboardPage.js';
+import { AdminEventosPage } from './pages/AdminEventosPage.js';
+import { AdminModeracionPage } from './pages/AdminModeracionPage.js';
+import { EventosPublicPage } from './pages/EventosPublicPage.js';
+import { EventoDetallePage } from './pages/EventoDetallePage.js';
+import { renderPublicHeader } from './components/PublicHeader.js';
 import { renderErrorState } from './pages/ErrorStatePage.js';
 import { instalarRespaldoDeImagenes } from './utils/respaldoImagenes.js';
 
@@ -38,9 +43,40 @@ const ROLE_ONLY_PATHS: Record<string, Rol> = {
   '/proyecto': 'alumno',
   '/mentor': 'mentor',
   '/admin': 'admin',
+  '/admin/eventos': 'admin',
+  '/admin/moderacion': 'admin',
 };
 
+// ─── Paginas publicas ────────────────────────────────────────────────────
+// /eventos y /eventos/:slug usan rutas SIN hash para que se puedan indexar y
+// compartir. Se ven sin sesion y sin menu lateral. Vercel ya reescribe toda
+// ruta a index.html (frontend/vercel.json), asi que el hash de las paginas
+// internas sigue funcionando igual.
+const RUTA_PUBLICA = /^\/eventos(?:\/([a-z0-9-]+))?\/?$/;
+
+function rutaPublica(): { slug: string | null } | null {
+  const m = window.location.pathname.match(RUTA_PUBLICA);
+  return m ? { slug: m[1] ?? null } : null;
+}
+
+function renderRutaPublica(ruta: { slug: string | null }): void {
+  const sidebarContainer = document.getElementById('sidebar-container')!;
+  const topbarContainer = document.getElementById('topbar-container')!;
+  const mainContent = document.getElementById('main-content')!;
+  document.getElementById('app')!.classList.add('app-layout--publico');
+  sidebarContainer.classList.add('hidden');
+  sidebarContainer.innerHTML = '';
+  topbarContainer.classList.remove('hidden');
+  renderPublicHeader(topbarContainer, Boolean(localStorage.getItem('siae_token')));
+  mainContent.innerHTML = '';
+  if (ruta.slug) void new EventoDetallePage(mainContent, ruta.slug).render();
+  else new EventosPublicPage(mainContent).render();
+}
+
 function handleRoute() {
+  // Las paginas publicas no dependen del hash (un #ancla no las re-renderiza).
+  if (rutaPublica()) return;
+
   const token = localStorage.getItem('siae_token');
   const storedUser = getStoredUser();
   const defaultPath = defaultPathForRole(storedUser?.rol);
@@ -127,6 +163,10 @@ function handleRoute() {
   } else if (path === '/admin') {
     const page = new AdminDashboardPage(mainContent);
     page.render();
+  } else if (path === '/admin/eventos') {
+    new AdminEventosPage(mainContent).render();
+  } else if (path === '/admin/moderacion') {
+    new AdminModeracionPage(mainContent).render();
   } else {
     renderErrorState(mainContent, 'not-found');
   }
@@ -136,4 +176,6 @@ function handleRoute() {
 window.addEventListener('hashchange', handleRoute);
 
 // Ruta inicial
-handleRoute();
+const publica = rutaPublica();
+if (publica) renderRutaPublica(publica);
+else handleRoute();

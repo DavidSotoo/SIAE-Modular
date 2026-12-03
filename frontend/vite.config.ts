@@ -17,6 +17,8 @@ function construirCsp(apiUrl: string | undefined, desarrollo: boolean): string {
   // permitirlo; si es una ruta relativa, ya la cubre 'self'.
   const origenApi = apiUrl && /^https?:\/\//.test(apiUrl) ? new URL(apiUrl).origin : '';
   const google = 'https://accounts.google.com/gsi/';
+  const cloudinaryImg = 'https://res.cloudinary.com';
+  const cloudinaryApi = 'https://api.cloudinary.com';
 
   const directivas: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -24,9 +26,20 @@ function construirCsp(apiUrl: string | undefined, desarrollo: boolean): string {
     'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', `${google}style`],
     'font-src': ["'self'", 'https://fonts.gstatic.com'],
     // Fotos de perfil de Google y logotipos alojados en googleusercontent.
-    'img-src': ["'self'", 'data:', 'https://*.googleusercontent.com'],
-    // En desarrollo, el websocket de recarga en caliente de Vite.
-    'connect-src': ["'self'", google, origenApi, desarrollo ? 'ws:' : ''],
+    // Vitrina: las fotos de eventos viven en Cloudinary (res.cloudinary.com);
+    // con el almacenamiento falso (local y e2e) las sirve el propio backend
+    // (origenApi). blob: es la vista previa de las fotos antes de subirlas.
+    'img-src': [
+      "'self'",
+      'data:',
+      'blob:',
+      'https://*.googleusercontent.com',
+      cloudinaryImg,
+      origenApi,
+    ],
+    // En desarrollo, el websocket de recarga en caliente de Vite. El navegador
+    // sube las fotos directo a la API de Cloudinary con la firma del backend.
+    'connect-src': ["'self'", google, origenApi, cloudinaryApi, desarrollo ? 'ws:' : ''],
     'frame-src': [google],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
