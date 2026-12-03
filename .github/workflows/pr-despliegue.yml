@@ -1,0 +1,35 @@
+# Lista de despliegue: si un PR agrega migraciones, la descripción debe tener
+# marcada la casilla "Migración aplicada en Neon" (ver la plantilla de PR).
+#
+# Va aparte del CI para correr también al editar la descripción sin repetir
+# todas las pruebas. Es un check obligatorio en la protección de main, así que
+# corre en todo PR (sin filtro de rutas): un check obligatorio que no corre
+# deja el PR bloqueado.
+name: Despliegue
+
+on:
+  # pull_request, no pull_request_target: corre sin secretos ni permisos de
+  # escritura, también en PRs desde forks.
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  lista-despliegue:
+    name: Lista de despliegue
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Migraciones nuevas con casilla marcada
+        # La descripción la escribe quien abre el PR: entra como variable de
+        # entorno y nunca se interpola en el script (inyección de comandos).
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/lista-despliegue.sh

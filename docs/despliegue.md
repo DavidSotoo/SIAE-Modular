@@ -290,6 +290,86 @@ docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/m
 docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/seeds/002_vitrina_eventos.sql
 ```
 
+## 7. Orden obligatorio de despliegue (todo PR)
+
+**Por qué:** el merge a `main` publica **solo** en producción, backend y
+frontend a la vez. Con el PR #27 el código nuevo salió antes de que existieran
+la migración 009 y las variables nuevas; el backend no arrancó y estuvo caído
+unos 17 minutos. Desde entonces, la plantilla de PR
+(`.github/pull_request_template.md`) trae la sección _Despliegue_ y este es el
+orden:
+
+**Antes del merge**
+
+1. **¿Trae migración?** (archivos nuevos en `database/migrations/`)
+   1. Respaldo: en la consola de Neon, _Branches → Create branch_ desde la
+      rama de producción, con un nombre como `respaldo-antes-010`. Se crea al
+      instante y se puede restaurar desde ahí. (Alternativa: `pg_dump`, ver la
+      sección 6.)
+   2. Aplicar la migración en producción:
+      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/0NN_*.sql`.
+      Toda migración debe poder convivir con el backend anterior (solo agregar
+      tablas o columnas); si no, hay que partirla en dos PRs.
+   3. Aplicarla también en la branch `preview` de Neon (sección 8).
+   4. Marcar en el PR la casilla "Migración aplicada en Neon".
+2. **¿Trae variables nuevas o cambiadas?** Agregarlas en el proyecto de Vercel
+   que corresponda, en **Production y en Preview** (sección 8), y marcar la
+   casilla. Una variable nueva solo la ve un despliegue hecho después de
+   guardarla.
+3. Con todo marcado y el CI en verde, hacer el merge.
+
+**Después del merge** (Vercel despliega solo, 1–2 minutos)
+
+```bash
+curl -s https://siae-modular.vercel.app/health            # {"status":"ok"}
+curl -s https://siae-modular.vercel.app/api/<ruta-nueva>  # la ruta que trae el PR
+curl -sI https://siae-modular-front.vercel.app/ | head -1 # HTTP/1.1 200 OK
+```
+
+Si `/health` no responde, revisar _Deployments → (el último) → Logs_: el
+backend dice al arrancar qué variable le falta.
+
+**Check obligatorio en CI.** El workflow `.github/workflows/pr-despliegue.yml`
+(job **"Lista de despliegue"**) falla si el PR agrega un archivo en
+`database/migrations/` y la casilla "Migración aplicada en Neon" no está
+marcada. Corre también al editar la descripción, así que basta con marcar la
+casilla para que pase. Conviene hacerlo obligatorio en _Settings → Branches →
+main → Require status checks → "Lista de despliegue"_.
+
+### Instant Rollback en Vercel
+
+Si producción falla después del merge, primero se regresa y luego se
+investiga. _Instant Rollback_ vuelve a poner en producción un despliegue
+anterior **sin reconstruirlo**, en segundos, con el código y las variables con
+las que se construyó.
+
+**Desde el panel** (en cada proyecto afectado, normalmente backend y frontend):
+
+1. Abrir el proyecto → _Deployments_.
+2. En el último despliegue de producción que funcionaba: menú `⋯` →
+   _Instant Rollback_ (también está el botón _Instant Rollback_ en la
+   página principal del proyecto).
+3. Confirmar y comprobar `/health`.
+
+**Desde la terminal:**
+
+```bash
+vercel rollback                       # al despliegue de producción anterior
+vercel rollback <url-del-despliegue>  # a uno en concreto
+vercel rollback status                # ver cómo va
+```
+
+A tener en cuenta:
+
+- En el plan gratuito (Hobby) solo se puede volver al despliegue de
+  producción **inmediatamente anterior**.
+- Tras un rollback, Vercel **deja de publicar solo** los siguientes merges a
+  `main` en producción. Cuando el arreglo esté listo, hay que promoverlo a
+  mano (_Promote to Production_) o usar _Undo Rollback_.
+- El rollback **no revierte la base de datos**. Una migración que solo agrega
+  tablas o columnas no estorba al código anterior; si hay que deshacerla,
+  usar su script de `database/rollbacks/` o restaurar la branch de respaldo.
+
 ---
 
 ## Límites que conviene tener presentes
