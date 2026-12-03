@@ -3,7 +3,7 @@
 // El cliente de Google se sustituye por uno falso: pinta un boton y, al
 // pulsarlo, entrega una credencial cualquiera. El backend no la ve: la
 // respuesta de /api/auth/google tambien se simula con la sesion sembrada.
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { test, expect, sesionDe } from './fixtures.js';
 import type { ClaveUsuario } from './entorno.js';
 
@@ -113,19 +113,31 @@ test('un 401 lleva al login una sola vez, sin toasts ni error encima del login',
 }) => {
   await googleFalso(page);
   await sembrarSesion(page, tokenConFirmaInvalida('alumnaConProyecto'), 'alumnaConProyecto');
-  // "Buscar equipo" pide cuatro cosas a la vez. Las respuestas 401 se
-  // retienen hasta que llegan las cuatro y se sueltan juntas.
+  // "Buscar equipo" pide cuatro cosas a la vez. Se retienen hasta que estan
+  // las cuatro en vuelo y se responden todas con 401 al mismo tiempo. Tras la
+  // primera, la app manda al login y cancela las demas: cada una termina en
+  // 401 o abortada, y ninguna debe dar una segunda redireccion ni un toast.
   const retenidas: (() => void)[] = [];
-  let respuestas401 = 0;
+  // Una peticion puede recibir su 401 y luego abortarse al leer el cuerpo:
+  // se cuentan peticiones distintas.
+  const terminadas = new Set<Request>();
+  let con401 = 0;
   page.on('response', (r) => {
-    if (r.status() === 401) respuestas401 += 1;
+    if (!r.url().includes('/api/')) return;
+    terminadas.add(r.request());
+    if (r.status() === 401) con401 += 1;
+  });
+  page.on('requestfailed', (r) => {
+    if (r.url().includes('/api/')) terminadas.add(r);
   });
   await page.route(/\/api\/(?!auth\/google)/, async (route) => {
     await new Promise<void>((soltar) => {
       retenidas.push(soltar);
       if (retenidas.length === 4) retenidas.forEach((s) => s());
     });
-    await route.continue().catch(() => {});
+    await route
+      .fulfill({ status: 401, json: { error: 'Token inválido', code: 'UNAUTHORIZED' } })
+      .catch(() => {});
   });
   await page.addInitScript(() => {
     const w = window as unknown as { __hashes: string[] };
@@ -143,7 +155,9 @@ test('un 401 lleva al login una sola vez, sin toasts ni error encima del login',
   const hashes = await page.evaluate(() => (window as unknown as { __hashes: string[] }).__hashes);
   expect(hashes.filter((h) => h === '#/login')).toHaveLength(1);
   expect(await page.evaluate(() => localStorage.getItem('siae_token'))).toBeNull();
-  expect(respuestas401).toBeGreaterThanOrEqual(2);
+  expect(retenidas).toHaveLength(4);
+  await expect.poll(() => terminadas.size).toBe(4);
+  expect(con401).toBeGreaterThan(0);
 });
 
 test('un token vencido manda al login sin pintar la pagina', async ({ page }) => {
