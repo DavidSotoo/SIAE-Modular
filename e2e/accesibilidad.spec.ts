@@ -40,6 +40,10 @@ for (const tema of ['light', 'dark'] as const) {
     }
 
     test('visor de fotos abierto', async ({ page, auditarAccesibilidad }) => {
+      // Sin la fuente de iconos, axe lee la ligadura ("close") como texto
+      // visible: asi fallaba solo en el CI, donde la fuente no siempre carga a
+      // tiempo. Se bloquea aqui para cubrir ese caso de forma determinista.
+      await page.route(/fonts\.gstatic\.com/, (route) => route.abort());
       await page.emulateMedia({ colorScheme: tema });
       await page.goto(`/eventos/${EVENTOS_E2E.pasado.slug}`);
       await esperarCarga(page);

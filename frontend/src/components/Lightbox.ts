@@ -43,8 +43,8 @@ export class Lightbox {
                  </button>`
               : ''
           }
-          <button type="button" class="btn btn--icon lightbox__btn" data-cerrar aria-label="Cerrar visor">
-            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          <button type="button" class="btn btn--icon lightbox__btn" data-cerrar>
+            <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar visor</span>
           </button>
         </div>
       </div>
@@ -52,11 +52,11 @@ export class Lightbox {
         <img class="lightbox__img" alt="" />
         <figcaption class="lightbox__pie"></figcaption>
       </figure>
-      <button type="button" class="btn btn--icon lightbox__nav lightbox__nav--prev" data-prev aria-label="Foto anterior">
-        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+      <button type="button" class="btn btn--icon lightbox__nav lightbox__nav--prev" data-prev>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span><span class="sr-only">Foto anterior</span>
       </button>
-      <button type="button" class="btn btn--icon lightbox__nav lightbox__nav--next" data-next aria-label="Foto siguiente">
-        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+      <button type="button" class="btn btn--icon lightbox__nav lightbox__nav--next" data-next>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span><span class="sr-only">Foto siguiente</span>
       </button>
     `;
 
