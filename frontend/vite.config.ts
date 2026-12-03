@@ -1,7 +1,31 @@
-// Configuracion de Vite. Su unico trabajo hoy es inyectar la Content Security
-// Policy en index.html, tanto en desarrollo como en el build, para que lo que
-// se prueba en local (incluidas las pruebas e2e) sea lo que llega a produccion.
+// Configuracion de Vite. Hace dos cosas para que lo que se prueba en local
+// (incluidas las pruebas e2e) sea lo que llega a produccion:
+//   1. Inyecta la Content Security Policy en index.html (dev y build).
+//   2. Sirve en dev y en `vite preview` las mismas cabeceras de seguridad que
+//      Vercel, leidas de vercel.json (unica fuente).
+import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+
+interface ReglaDeCabeceras {
+  source: string;
+  headers: { key: string; value: string }[];
+}
+
+/**
+ * Cabeceras de vercel.json que aplican a todas las rutas ("/(.*)"). Vercel las
+ * manda en produccion; Vite no lee ese archivo, asi que se copian aqui.
+ */
+function cabecerasDeVercel(): Record<string, string> {
+  const ruta = new URL('./vercel.json', import.meta.url);
+  const { headers = [] } = JSON.parse(readFileSync(ruta, 'utf8')) as {
+    headers?: ReglaDeCabeceras[];
+  };
+  return Object.fromEntries(
+    headers
+      .filter((regla) => regla.source === '/(.*)')
+      .flatMap((regla) => regla.headers.map(({ key, value }) => [key, value])),
+  );
+}
 
 /**
  * CSP estricta para scripts: solo los del propio origen y el cliente de Google
@@ -74,7 +98,10 @@ export default defineConfig(({ mode }) => {
   // Las variables del entorno del proceso ganan sobre frontend/.env (asi las
   // fijan las pruebas e2e), igual que en el resto de Vite.
   const env = { ...loadEnv(mode, process.cwd()), ...process.env };
+  const cabeceras = cabecerasDeVercel();
   return {
     plugins: [cspPlugin(env.VITE_API_URL)],
+    server: { headers: cabeceras },
+    preview: { headers: cabeceras },
   };
 });

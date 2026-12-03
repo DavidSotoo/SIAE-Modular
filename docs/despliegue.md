@@ -88,6 +88,45 @@ Policy. Si falta o está mal, el navegador bloqueará todas las llamadas a la AP
 y la aplicación cargará pero sin datos. Al cambiarla hay que **redesplegar**,
 no basta con guardarla.
 
+### Cabeceras de seguridad
+
+`frontend/vercel.json` manda en todas las rutas:
+
+| Cabecera                  | Valor                                      | Para qué                                                         |
+| ------------------------- | ------------------------------------------ | ---------------------------------------------------------------- |
+| `X-Frame-Options`         | `DENY`                                     | Ningún sitio puede meter la app en un iframe (clickjacking).     |
+| `Content-Security-Policy` | `frame-ancestors 'none'`                   | Lo mismo, en su forma moderna. Solo esa directiva: ver abajo.    |
+| `X-Content-Type-Options`  | `nosniff`                                  | El navegador no adivina tipos (un `.txt` no se ejecuta como JS). |
+| `Referrer-Policy`         | `strict-origin-when-cross-origin`          | A otros sitios solo llega el origen, nunca la ruta con el hash.  |
+| `Permissions-Policy`      | `camera=(), microphone=(), geolocation=()` | La app no usa esas APIs; ningún script puede pedirlas.           |
+
+La CSP completa sigue en el `<meta>` que inyecta `vite.config.ts`. Un `<meta>`
+**no** puede llevar `frame-ancestors` (el navegador la ignora ahí), por eso esa
+directiva va en la cabecera. El navegador aplica las dos políticas a la vez.
+
+`vite.config.ts` lee esas mismas cabeceras de `vercel.json` y las sirve en
+`npm run dev` y en `vite preview`; las pruebas e2e (`e2e/cabeceras.spec.ts`)
+comprueban que lleguen y que un iframe de otro sitio quede bloqueado.
+
+El botón de Google no se ve afectado: es la app la que contiene el iframe de
+`accounts.google.com`, no al revés, y `frame-ancestors`/`X-Frame-Options` solo
+limitan quién puede enmarcar a la app.
+
+**Comprobar en producción** (tras cada despliegue que toque `vercel.json`):
+
+```bash
+curl -sI https://siae-modular-front.vercel.app/ | grep -iE 'x-frame|content-security|nosniff|referrer|permissions'
+curl -sI https://siae-modular-front.vercel.app/eventos | grep -i x-frame-options
+```
+
+Deben salir las cinco cabeceras en la primera y `X-Frame-Options: DENY` en la
+segunda. También sirve DevTools → Network → el documento → Response Headers.
+Después, abrir `#/login` y confirmar que aparece "Acceder con Google".
+
+En local el botón real de Google no aparece: los orígenes `localhost` no están
+autorizados en el cliente OAuth y Google responde "The given origin is not
+allowed". Las pruebas e2e usan un cliente de Google falso.
+
 ## 4. Google OAuth
 
 En la consola de Google Cloud (proyecto `siae-modular`, cliente OAuth
