@@ -1,3 +1,5 @@
+import type { Rol } from '../components/Sidebar.js';
+import { destinoTrasLogin } from '../services/sesion.js';
 import { completeProfile } from '../services/auth.service.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { showToast } from '../components/Toast.js';
@@ -68,14 +70,17 @@ export class CompleteProfilePage {
       await completeProfile(codigo);
 
       const rawUser = localStorage.getItem('siae_user');
+      let rol: Rol | undefined;
       if (rawUser) {
         const user = JSON.parse(rawUser);
         user.codigo_cucei = codigo;
+        rol = user.rol;
         localStorage.setItem('siae_user', JSON.stringify(user));
       }
 
       showToast('Perfil completado', { type: 'success' });
-      window.location.hash = '#/perfil';
+      // Si venia de una ruta interna antes del login, regresa ahi.
+      window.location.hash = destinoTrasLogin(rol);
     } catch (err) {
       showToast(mensajeDeError(err), { type: 'error' });
       btn.disabled = false;

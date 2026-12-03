@@ -2,6 +2,19 @@ import { loginWithGoogle } from '../services/auth.service.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { ApiRequestError } from '../services/api.js';
 import { showToast } from '../components/Toast.js';
+import {
+  destinoTrasLogin,
+  guardarSesion,
+  motivoDeLogin,
+  type MotivoLogin,
+} from '../services/sesion.js';
+import { cargarGoogleIdentity } from '../utils/googleIdentity.js';
+
+/** Aviso sobre el boton de Google segun por que se llego al login. */
+const AVISOS: Record<MotivoLogin, { icono: string; texto: string }> = {
+  requerida: { icono: 'lock', texto: 'Inicia sesión para continuar.' },
+  expirada: { icono: 'schedule', texto: 'Tu sesión expiró. Por favor inicia sesión nuevamente.' },
+};
 
 // Client ID del proyecto `siae-modular` en Google Cloud. No es secreto, así que
 // va en el repo; VITE_GOOGLE_CLIENT_ID en .env lo sobrescribe si hace falta.
@@ -148,9 +161,43 @@ export class LoginPage {
         }
 
         .login-google-fallback {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
           font-size: 13px;
           color: #b3261e;
           text-align: center;
+        }
+        .login-google-fallback.hidden {
+          display: none;
+        }
+        .login-google-cargando {
+          font-size: 13px;
+          color: #5f6368;
+        }
+
+        .login-aviso {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          width: 100%;
+          font-size: 14px;
+          color: #0b2046;
+          background: #e8f0fe;
+          border: 1px solid #c6dafc;
+          border-radius: 12px;
+          padding: 12px 14px;
+          line-height: 1.4;
+        }
+        .login-aviso--expirada {
+          color: #5c3c00;
+          background: #fef7e0;
+          border-color: #f9e2a6;
+        }
+        .login-aviso .material-symbols-outlined {
+          font-size: 18px;
+          flex-shrink: 0;
         }
 
         .login-domain-error {
@@ -259,12 +306,18 @@ export class LoginPage {
             </div>
 
             <div class="login-google-area">
+              ${this.htmlAviso()}
               <div id="google-domain-error" class="login-domain-error hidden">
                 <span class="material-symbols-outlined">error</span>
                 <span id="google-domain-error-text"></span>
               </div>
-              <div id="google-signin-button"></div>
-              <div id="google-fallback" class="login-google-fallback hidden"></div>
+              <div id="google-signin-button" aria-busy="true">
+                <span class="login-google-cargando">Cargando inicio de sesión de Google…</span>
+              </div>
+              <div id="google-fallback" class="login-google-fallback hidden" role="alert">
+                <span>No se pudo cargar Google. Verifica tu conexión e inténtalo de nuevo.</span>
+                <button type="button" class="btn btn--secondary" id="google-reintentar">Reintentar</button>
+              </div>
               <p class="login-domain-hint">
                 Alumnos: cuenta <strong>@alumnos.udg.mx</strong> · Mentores: cuenta <strong>@academicos.udg.mx</strong>
               </p>
@@ -288,17 +341,42 @@ export class LoginPage {
       </div>
     `;
 
-    this.initGoogleButton();
+    void this.initGoogleButton();
   }
 
-  private initGoogleButton() {
+  private htmlAviso(): string {
+    const motivo = motivoDeLogin();
+    if (!motivo) return '';
+    const { icono, texto } = AVISOS[motivo];
+    return `
+      <div class="login-aviso login-aviso--${motivo}" role="status" data-motivo="${motivo}">
+        <span class="material-symbols-outlined" aria-hidden="true">${icono}</span>
+        <span class="login-aviso__texto">${texto}</span>
+      </div>`;
+  }
+
+  private async initGoogleButton(): Promise<void> {
     const clientId =
       (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || DEFAULT_GOOGLE_CLIENT_ID;
     const buttonContainer = document.getElementById('google-signin-button')!;
     const fallback = document.getElementById('google-fallback')!;
+    const reintentar = document.getElementById('google-reintentar') as HTMLButtonElement;
 
-    if (!window.google) {
-      fallback.textContent = 'No se pudo cargar Google. Verifica tu conexión y recarga la página.';
+    reintentar.onclick = () => {
+      fallback.classList.add('hidden');
+      buttonContainer.setAttribute('aria-busy', 'true');
+      buttonContainer.innerHTML =
+        '<span class="login-google-cargando">Cargando inicio de sesión de Google…</span>';
+      void this.initGoogleButton();
+    };
+
+    const listo = await cargarGoogleIdentity();
+    // Si mientras tanto se cambio de ruta, este login ya no esta en pantalla.
+    if (!buttonContainer.isConnected) return;
+    buttonContainer.removeAttribute('aria-busy');
+    buttonContainer.innerHTML = '';
+
+    if (!listo || !window.google) {
       fallback.classList.remove('hidden');
       return;
     }
@@ -327,16 +405,16 @@ export class LoginPage {
 
     try {
       const res = await loginWithGoogle(idToken);
-      localStorage.setItem('siae_token', res.token);
-      localStorage.setItem('siae_user', JSON.stringify(res.user));
+      guardarSesion(res.token, res.user);
 
+      // La ruta pedida se conserva: completar perfil regresa ahi al terminar.
       if (res.needsOnboarding) {
         window.location.hash = '#/completar-perfil';
         return;
       }
 
-      const roleHomes: Record<string, string> = { mentor: '#/mentor', admin: '#/admin' };
-      window.location.hash = roleHomes[res.user.rol] ?? '#/perfil';
+      // Regresa a la ruta que se pidio antes del login si el rol puede verla.
+      window.location.hash = destinoTrasLogin(res.user.rol);
     } catch (err) {
       const message = mensajeDeError(err);
       if (err instanceof ApiRequestError && err.code === 'DOMAIN_NOT_ALLOWED') {

@@ -7,7 +7,8 @@
   <!-- Las paginas publicas (/eventos) reemplazan title y description al cargar. -->
   <meta name="description" content="SIAE-Modular: plataforma de proyectos modulares de Ingeniería en Informática del CUCEI, Universidad de Guadalajara.">
   <link rel="stylesheet" href="/src/styles/main.css">
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- El cliente de Google (boton de inicio de sesion) lo carga el login bajo
+       demanda: src/utils/googleIdentity.ts. -->
   <!-- Aplica el tema antes del primer pintado para evitar el parpadeo. Es un
        archivo y no un script en linea porque la CSP no permite estos ultimos.
        La CSP misma la inyecta vite.config.ts al inicio del <head>. -->

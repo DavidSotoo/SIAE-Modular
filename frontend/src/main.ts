@@ -14,6 +14,9 @@ import { EventoDetallePage } from './pages/EventoDetallePage.js';
 import { renderPublicHeader } from './components/PublicHeader.js';
 import { renderErrorState } from './pages/ErrorStatePage.js';
 import { instalarRespaldoDeImagenes } from './utils/respaldoImagenes.js';
+import { inicioDeRol, rolRequerido } from './rutas.js';
+import { pedirInicioDeSesion, tokenVencido } from './services/sesion.js';
+import { cancelarPeticionesDeRuta } from './services/api.js';
 
 // Apply theme ASAP to avoid flash of wrong theme
 applyStoredTheme();
@@ -28,24 +31,6 @@ function getStoredUser(): { rol?: Rol; codigo_cucei?: string | null } | null {
     return null;
   }
 }
-
-// Página de inicio de cada rol (a donde se redirige tras login o ruta prohibida)
-function defaultPathForRole(rol?: Rol): string {
-  if (rol === 'admin') return '#/admin';
-  if (rol === 'mentor') return '#/mentor';
-  return '#/perfil';
-}
-
-// Rutas exclusivas de cada rol. /perfil es común a todos (vista básica para mentor/admin).
-const ROLE_ONLY_PATHS: Record<string, Rol> = {
-  '/equipo': 'alumno',
-  '/asesores': 'alumno',
-  '/proyecto': 'alumno',
-  '/mentor': 'mentor',
-  '/admin': 'admin',
-  '/admin/eventos': 'admin',
-  '/admin/moderacion': 'admin',
-};
 
 // ─── Paginas publicas ────────────────────────────────────────────────────
 // /eventos y /eventos/:slug usan rutas SIN hash para que se puedan indexar y
@@ -73,18 +58,62 @@ function renderRutaPublica(ruta: { slug: string | null }): void {
   else new EventosPublicPage(mainContent).render();
 }
 
+/**
+ * Cada ruta se pinta en un contenedor nuevo y el de la ruta anterior se quita
+ * del DOM. Si a una pagina anterior le llega tarde una respuesta, escribe en un
+ * nodo que ya no esta en pantalla y no tapa la vista actual (antes, el error
+ * "Tu sesion expiro" de un panel se pintaba encima del login).
+ */
+function nuevaVista(mainContent: HTMLElement): HTMLElement {
+  cancelarPeticionesDeRuta();
+  const vista = document.createElement('div');
+  vista.className = 'vista';
+  mainContent.replaceChildren(vista);
+  return vista;
+}
+
+// Tras navegar, el foco va al titulo de la vista (si lo pinta al instante) o
+// al contenido principal, para que el teclado y el lector de pantalla no se
+// queden en el enlace del menu que ya no existe. En la carga inicial no: ahi
+// lo primero que debe encontrar el teclado es "Saltar al contenido".
+let primeraRuta = true;
+function enfocarVista(vista: HTMLElement, mainContent: HTMLElement): void {
+  if (primeraRuta) {
+    primeraRuta = false;
+    return;
+  }
+  const titulo = vista.querySelector<HTMLElement>('h1');
+  if (titulo) {
+    if (!titulo.hasAttribute('tabindex')) titulo.setAttribute('tabindex', '-1');
+    titulo.focus();
+  } else {
+    mainContent.focus();
+  }
+}
+
 function handleRoute() {
   // Las paginas publicas no dependen del hash (un #ancla no las re-renderiza).
   if (rutaPublica()) return;
 
-  const token = localStorage.getItem('siae_token');
+  let token = localStorage.getItem('siae_token');
   const storedUser = getStoredUser();
-  const defaultPath = defaultPathForRole(storedUser?.rol);
+  const defaultPath = inicioDeRol(storedUser?.rol);
   const hash = window.location.hash || defaultPath;
   const path = hash.slice(1);
 
+  // Solo se recuerda una ruta que se pidio de verdad (no la de inicio por
+  // defecto: a un admin que abre "/" no hay que mandarlo a /perfil).
+  const hashPedido = window.location.hash.startsWith('#/') && path !== '/login' ? hash : null;
+
+  if (token && tokenVencido(token)) {
+    pedirInicioDeSesion('expirada', hashPedido);
+    // Ya en #/login el hash no cambia y no hay otro hashchange: se pinta aqui.
+    if (path !== '/login') return;
+    token = null;
+  }
+
   if (!token && path !== '/login') {
-    window.location.hash = '#/login';
+    pedirInicioDeSesion('requerida', hashPedido);
     return;
   }
 
@@ -101,7 +130,7 @@ function handleRoute() {
     return;
   }
 
-  const requiredRol = ROLE_ONLY_PATHS[path];
+  const requiredRol = rolRequerido(path);
   if (requiredRol && storedUser?.rol !== requiredRol) {
     window.location.hash = defaultPath;
     return;
@@ -116,9 +145,9 @@ function handleRoute() {
     sidebarContainer.innerHTML = '';
     topbarContainer.classList.add('hidden');
     topbarContainer.innerHTML = '';
-    mainContent.innerHTML = '';
-    const page = new LoginPage(mainContent);
-    page.render();
+    const vista = nuevaVista(mainContent);
+    new LoginPage(vista).render();
+    enfocarVista(vista, mainContent);
     return;
   }
 
@@ -127,9 +156,9 @@ function handleRoute() {
     sidebarContainer.innerHTML = '';
     topbarContainer.classList.add('hidden');
     topbarContainer.innerHTML = '';
-    mainContent.innerHTML = '';
-    const page = new CompleteProfilePage(mainContent);
-    page.render();
+    const vista = nuevaVista(mainContent);
+    new CompleteProfilePage(vista).render();
+    enfocarVista(vista, mainContent);
     return;
   }
 
@@ -141,36 +170,30 @@ function handleRoute() {
   renderTopbar(topbarContainer);
   renderSidebar(sidebarContainer, path, storedUser?.rol);
 
-  // Clear main content
-  mainContent.innerHTML = '';
-
-  // Route
-  if (path === '/perfil') {
-    const page = new PerfilPage(mainContent);
-    page.render();
-  } else if (path === '/equipo') {
-    const page = new BuscarEquipoPage(mainContent);
-    page.render();
-  } else if (path === '/proyecto') {
-    const page = new MiProyectoPage(mainContent);
-    page.render();
-  } else if (path === '/asesores') {
-    const page = new BuscarAsesorPage(mainContent);
-    page.render();
-  } else if (path === '/mentor') {
-    const page = new MentorDashboardPage(mainContent);
-    page.render();
-  } else if (path === '/admin') {
-    const page = new AdminDashboardPage(mainContent);
-    page.render();
-  } else if (path === '/admin/eventos') {
-    new AdminEventosPage(mainContent).render();
-  } else if (path === '/admin/moderacion') {
-    new AdminModeracionPage(mainContent).render();
-  } else {
-    renderErrorState(mainContent, 'not-found');
-  }
+  const vista = nuevaVista(mainContent);
+  renderVista(path, vista);
+  enfocarVista(vista, mainContent);
 }
+
+function renderVista(path: string, vista: HTMLElement): void {
+  if (path === '/perfil') new PerfilPage(vista).render();
+  else if (path === '/equipo') new BuscarEquipoPage(vista).render();
+  else if (path === '/proyecto') new MiProyectoPage(vista).render();
+  else if (path === '/asesores') new BuscarAsesorPage(vista).render();
+  else if (path === '/mentor') new MentorDashboardPage(vista).render();
+  else if (path === '/admin') new AdminDashboardPage(vista).render();
+  else if (path === '/admin/eventos') new AdminEventosPage(vista).render();
+  else if (path === '/admin/moderacion') new AdminModeracionPage(vista).render();
+  else renderErrorState(vista, 'not-found');
+}
+
+// "Saltar al contenido" apunta a #main-content, pero el router usa el hash:
+// seguir el enlace cambiaria la ruta a "main-content" (no encontrada). Se
+// intercepta y solo mueve el foco.
+document.querySelector<HTMLAnchorElement>('.skip-link')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('main-content')?.focus();
+});
 
 // Escuchar cambios en el hash
 window.addEventListener('hashchange', handleRoute);
