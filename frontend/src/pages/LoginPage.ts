@@ -73,6 +73,11 @@ export class LoginPage {
           margin-top: 2px;
         }
 
+        .login-topbar-links {
+          display: flex;
+          gap: var(--sp-2);
+        }
+
         .login-help-badge {
           font-size: 12px;
           font-weight: 500;
@@ -236,7 +241,10 @@ export class LoginPage {
               <span class="login-topbar-subtitle">Universidad de Guadalajara</span>
             </div>
           </div>
-          <a class="login-help-badge" href="#ayuda">Ayuda y soporte</a>
+          <nav class="login-topbar-links" aria-label="Enlaces públicos">
+            <a class="login-help-badge" href="/eventos">Eventos</a>
+            <a class="login-help-badge" href="#ayuda">Ayuda y soporte</a>
+          </nav>
         </header>
 
         <!-- BEGIN: MainContent -->

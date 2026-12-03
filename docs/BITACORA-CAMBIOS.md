@@ -8,6 +8,79 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-02 — Vitrina y Eventos, Fase 1 (eventos públicos y galería moderada)
+
+**Rama:** `feat/vitrina-eventos-fase1` (desde `main`)
+
+### Qué se construyó
+
+Eventos públicos (presentaciones finales, ferias, demo days) en `/eventos` y
+`/eventos/:slug`, sin sesión y con rutas sin hash para poder compartirlas. La
+coordinación los crea, publica y archiva en `#/admin/eventos`, sube fotos con
+barra de progreso y modera en `#/admin/moderacion`. Cualquier visitante puede
+pedir el retiro de una foto donde aparece: se oculta al instante (salvo bajo el
+freno por evento, ver abajo).
+
+### Decisiones y por qué
+
+- **Fotos fuera de Postgres.** Neon ya carga los PDF de protocolos (1 GB). El
+  navegador sube directo a Cloudinary con una firma de un solo uso; la base
+  guarda URL y metadatos. Interfaz `StorageProvider` con implementación de
+  Cloudinary (REST + `crypto`, sin SDK) y una falsa para pruebas y local.
+- **La firma no se puede reusar ni falsificar.** El `public_id` lo genera el
+  backend; la firma se consume con un `UPDATE ... WHERE usada_en IS NULL AND
+expira_en > now() RETURNING` atómico; la URL y las dimensiones salen de la
+  API de Cloudinary, nunca del cliente.
+- **Límite de 40 fotos sin carreras.** Se valida al emitir la firma y otra vez
+  al registrar, con la fila del evento bloqueada (`FOR UPDATE`). Probado con
+  dos registros simultáneos: entra uno, el otro recibe `LIMITE_FOTOS` y su
+  archivo se borra.
+- **Auditoría propia (`vitrina_auditoria`).** `state_logs` exige `id_proyecto`
+  y el enum `project_state`; sin modificar tablas existentes no servía. La
+  nueva es genérica (enum de entidad: `evento`, `media`; crecerá con `ficha` y
+  `votacion`). No guarda IPs.
+- **Privacidad de las fotos.** El navegador endereza la foto según su EXIF
+  (`createImageBitmap(..., { imageOrientation: 'from-image' })`), la reduce a
+  2000 px y la vuelve a codificar desde un canvas (WebP 0.85, PNG si tiene
+  transparencia): el archivo subido ya no lleva EXIF ni GPS. La firma incluye
+  una transformación de entrada en Cloudinary como segunda barrera.
+- **Producción blindada.** Con `NODE_ENV=production` el backend no arranca si
+  el proveedor no es Cloudinary o falta una credencial.
+- **Límites de retiro en Postgres, no en memoria.** El primer borrador usaba
+  `express-rate-limit` con su almacén en memoria; en Vercel cada instancia sin
+  servidor lleva su propio contador y el límite de 5 cada 15 min no se
+  cumplía. Ahora cada solicitud se registra en `retiro_solicitudes` con el
+  HMAC-SHA-256 de la IP (sal `RETIRO_IP_SALT`), dentro de una transacción con
+  candado consultivo por IP. Las filas se borran a las 24 h en la limpieza.
+- **Freno global por evento.** Con más de 5 solicitudes en una hora en un
+  mismo evento, las siguientes ya no ocultan la foto: quedan como "retiro
+  solicitado" (`media.retiro_solicitado_en`) y la coordinación decide
+  (retirar o mantener). Así ni rotando IPs se vacía una galería.
+- **Fechas en hora de Guadalajara.** El formulario de eventos captura y
+  muestra siempre en `America/Mexico_City` ("Hora de Guadalajara" junto al
+  campo) y manda el instante con su offset explícito
+  (`2027-03-20T10:00:00-06:00`); la API rechaza fechas sin zona.
+- **Defensa en profundidad en la subida.** `requireRole('admin')` en las rutas
+  de firma y registro, además de la validación del service. La Fase 2 abrirá
+  la subida a alumnos cambiando ambos, a propósito.
+- **CSP.** Vive en la `<meta>` que `vite.config.ts` inyecta en el
+  `index.html` del build (Vercel no añade cabeceras). Se agregó
+  `res.cloudinary.com`, `api.cloudinary.com` y `blob:`; verificado en
+  `vite preview` sobre el build de producción.
+
+### Resultado medido
+
+- Backend: 178 pruebas en verde (67 nuevas: transiciones, firmas, límite
+  concurrente, retiro, RBAC 403 en las 8 rutas de coordinación, rutas públicas
+  sin correos, ids de usuario, borradores ni fotos no aprobadas).
+- E2E: 9 pruebas nuevas (visitante, coordinación con proveedor falso,
+  moderación con motivo escapado, orientación EXIF con muestra real).
+- Accesibilidad (axe, WCAG 2.1 AA, tema claro y oscuro): 0 violaciones en
+  `/eventos`, `/eventos/:slug`, visor abierto, `#/admin/eventos` y
+  `#/admin/moderacion`.
+
+---
+
 ## 2026-10-12 — Auditoría inicial y corrección de seguridad crítica
 
 **Rama:** `angel/seguridad-critica` (desde `main`)

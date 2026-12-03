@@ -21,13 +21,18 @@ const MENTOR_LINKS: SidebarLink[] = [
 
 const ADMIN_LINKS: SidebarLink[] = [
   { href: '#/admin', icon: 'admin_panel_settings', label: 'Panel Admin' },
+  { href: '#/admin/eventos', icon: 'event', label: 'Eventos' },
+  { href: '#/admin/moderacion', icon: 'photo_library', label: 'Moderación de fotos' },
   { href: '#/perfil', icon: 'person', label: 'Mi Perfil' },
 ];
 
+// Sitio publico de eventos (ruta sin hash): visible para todos los roles.
+const LINK_PUBLICO: SidebarLink = { href: '/eventos', icon: 'public', label: 'Eventos públicos' };
+
 function linksForRol(rol?: Rol): SidebarLink[] {
-  if (rol === 'admin') return ADMIN_LINKS;
-  if (rol === 'mentor') return MENTOR_LINKS;
-  return ALUMNO_LINKS;
+  if (rol === 'admin') return [...ADMIN_LINKS, LINK_PUBLICO];
+  if (rol === 'mentor') return [...MENTOR_LINKS, LINK_PUBLICO];
+  return [...ALUMNO_LINKS, LINK_PUBLICO];
 }
 
 // ─── Theme management ──────────────────────────────────────────────────────

@@ -25,6 +25,24 @@ const ERROR_MESSAGES: Record<string, string> = {
   DOMAIN_NOT_ALLOWED:
     'Ese correo no pertenece a la UDG. Inicia sesión con tu cuenta institucional (@alumnos.udg.mx o @academicos.udg.mx).',
 
+  // Vitrina y Eventos
+  FIRMA_INVALIDA: 'La autorización de subida venció o ya se usó. Vuelve a subir la foto.',
+  LIMITE_FOTOS: 'Este evento ya tiene el máximo de 40 fotos.',
+  EVENTO_ARCHIVADO: 'El evento está archivado y ya no se puede modificar.',
+  TRANSICION_INVALIDA:
+    'Esa acción ya no aplica: alguien más cambió el estado. Actualiza la página.',
+  SIN_SOLICITUD: 'Esa solicitud de retiro ya se resolvió. Actualiza la página.',
+  FORMATO_NO_PERMITIDO: 'Solo se permiten fotos JPG, PNG o WebP.',
+  ARCHIVO_DEMASIADO_GRANDE: 'La foto no puede pesar más de 10 MB.',
+  TEXTO_ALT_REQUERIDO: 'Describe la foto en el texto alternativo (máximo 300 caracteres).',
+  RECURSO_NO_ENCONTRADO: 'La foto no llegó al almacenamiento. Vuelve a subirla.',
+  RECURSO_INVALIDO: 'La foto subida no cumple el formato o tamaño permitido.',
+  CICLO_INVALIDO: 'El ciclo debe tener el formato 2026A o 2026B.',
+  FECHAS_INVERTIDAS: 'La fecha de fin no puede ser anterior al inicio.',
+  PORTADA_INVALIDA: 'La portada debe ser una foto aprobada de este evento.',
+  MOTIVO_DEMASIADO_LARGO: 'El motivo no puede pasar de 500 caracteres.',
+  RATE_LIMITED: 'Demasiadas solicitudes. Espera unos minutos e inténtalo de nuevo.',
+
   // Genéricos HTTP
   UNAUTHORIZED: 'Tu sesión expiró. Por favor inicia sesión nuevamente.',
   FORBIDDEN: 'No tienes permiso para realizar esta acción.',

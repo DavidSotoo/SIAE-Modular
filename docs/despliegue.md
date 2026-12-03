@@ -109,6 +109,148 @@ en local.
 4. Entrar con una cuenta `@academicos.udg.mx`, abrir el protocolo y validarlo.
 5. Entrar con un correo de `ADMIN_EMAILS` y emitir el folio.
 
+## 6. Vitrina y Eventos (migración 009 + Cloudinary)
+
+Eventos públicos (`/eventos`) con galería de fotos. Las fotos **no** se guardan
+en Neon: el navegador las sube directo a Cloudinary con una firma de un solo uso
+que emite el backend, y la base guarda solo la URL y los metadatos.
+
+### Orden exacto para producción
+
+**El orden importa:** el backend nuevo no arranca sin las variables de
+Cloudinary (paso 3), y el frontend nuevo llama a rutas que solo existen en el
+backend nuevo (paso 4).
+
+**1) Respaldo de la base**
+
+```bash
+export DATABASE_URL='postgresql://...-pooler...neon.tech/neondb?sslmode=require'
+pg_dump "$DATABASE_URL" -Fc -f respaldo-antes-009-$(date +%Y%m%d-%H%M).dump
+```
+
+`pg_dump` debe ser de la misma versión mayor que el Postgres de Neon o más
+nueva. Alternativa equivalente: en la consola de Neon, crear una _branch_ de
+respaldo antes de migrar (se restaura con un clic).
+
+**2) Aplicar la migración 009**
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/009_vitrina_eventos.sql
+psql "$DATABASE_URL" -c '\dt' # deben aparecer eventos, media, media_firmas, retiro_solicitudes, vitrina_auditoria
+```
+
+Solo crea tipos, tablas e índices nuevos: no toca ninguna tabla existente. Es
+seguro aplicarla con la versión anterior del backend todavía en línea. **No**
+correr `database/seeds/002_vitrina_eventos.sql` en producción: son datos de
+ejemplo para local.
+
+**3) Cloudinary y variables de entorno**
+
+1. Crear una cuenta en [cloudinary.com](https://cloudinary.com) (plan gratuito).
+2. En _Settings → API Keys_ copiar **Cloud name**, **API Key** y **API Secret**.
+   No hace falta crear un _upload preset_: las subidas van firmadas por el
+   backend.
+3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_,
+   entorno _Production_):
+
+| Variable                | Valor                                  |
+| ----------------------- | -------------------------------------- |
+| `STORAGE_PROVIDER`      | `cloudinary`                           |
+| `CLOUDINARY_CLOUD_NAME` | el _Cloud name_                        |
+| `CLOUDINARY_API_KEY`    | la _API Key_                           |
+| `CLOUDINARY_API_SECRET` | el _API Secret_ (nunca en el frontend) |
+| `RETIRO_IP_SALT`        | sal secreta: `openssl rand -hex 32`    |
+
+El frontend **no** necesita variables nuevas: la CSP de `vite.config.ts` ya
+permite `res.cloudinary.com` (imágenes) y `api.cloudinary.com` (subida).
+
+Con `NODE_ENV=production`, el backend se niega a arrancar si
+`STORAGE_PROVIDER` no es `cloudinary`, si falta alguna de las tres
+credenciales o si falta `RETIRO_IP_SALT` (mínimo 16 caracteres), y el error
+dice exactamente qué falta (se ve en los _logs_ de la función en Vercel).
+
+`RETIRO_IP_SALT` es la llave del HMAC-SHA-256 con el que se guarda la IP de
+quien pide retirar una foto. La IP en claro nunca se guarda; el hash solo sirve
+para contar solicitudes y se borra a las 24 h. No la cambies sin motivo: al
+cambiarla, los conteos en curso empiezan de cero.
+
+### Límites de las solicitudes de retiro
+
+Pedir el retiro de una foto es público y, normalmente, la oculta al instante.
+Para que nadie vacíe una galería con un script:
+
+- **Por IP:** máximo 5 solicitudes cada 15 minutos (la sexta responde 429).
+- **Freno por evento:** si un evento ya recibió 5 solicitudes en la última hora
+  (entre todas las IPs), las siguientes **no** ocultan la foto: quedan en
+  _Moderación → Retiro solicitado_ y la foto sigue visible hasta que la
+  coordinación la retire o la mantenga.
+
+Los conteos viven en Postgres (`retiro_solicitudes`), no en memoria: en Vercel
+cada instancia sin servidor tendría su propio contador y el límite no se
+cumpliría.
+
+**4) Desplegar el backend** (redeploy del proyecto `backend`) y comprobar:
+
+```bash
+curl https://<backend>.vercel.app/health                 # {"status":"ok"}
+curl https://<backend>.vercel.app/api/public/eventos     # {"eventos":[],...}
+```
+
+**5) Desplegar el frontend** (redeploy del proyecto `frontend`) y comprobar:
+
+- `https://<frontend>.vercel.app/eventos` abre sin sesión.
+- Con un correo de `ADMIN_EMAILS`: _Eventos_ en el menú → crear un evento,
+  publicarlo, subir una foto (la barra de progreso avanza y la foto aparece en
+  la galería). Abrir `/eventos/<slug>` en una ventana privada.
+
+### Cómo revertir
+
+1. Volver a desplegar la versión anterior del **frontend** y del **backend**
+   (en Vercel: _Deployments_ → la anterior → _Promote to Production_).
+2. Revertir la base:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/rollbacks/009_vitrina_eventos_down.sql
+```
+
+El script hace `DROP` en orden inverso (`retiro_solicitudes`, `vitrina_auditoria`, `media_firmas`,
+`media`, `eventos` y luego los tipos) dentro de una transacción. **Borra todos
+los eventos, fotos registradas y su auditoría.** Las imágenes en Cloudinary no
+se tocan: se pueden borrar desde su consola filtrando por la carpeta `vitrina/`.
+Si se prefiere no perder nada, restaurar el respaldo del paso 1 en lugar de
+correr el script.
+
+### Limpieza de subidas huérfanas
+
+Si alguien sube una foto a Cloudinary y nunca la registra (cerró la pestaña, se
+cayó la red), el archivo se queda allá con la etiqueta `vitrina-pendiente`. La
+limpieza borra el archivo y la firma de: (a) firmas vencidas (15 min) que nunca
+se usaron, y (b) firmas usadas hace más de 1 hora sin foto registrada. De paso
+borra las solicitudes de retiro de más de 24 horas (con su hash de IP). Se corre
+a mano cuando haga falta (p. ej. una vez por semana):
+
+```bash
+cd backend
+DATABASE_URL='...' NODE_ENV=production STORAGE_PROVIDER=cloudinary CLOUDINARY_CLOUD_NAME='...' CLOUDINARY_API_KEY='...' CLOUDINARY_API_SECRET='...' npm run limpiar:huerfanas
+# Limpieza terminada: N revisadas, N borradas, 0 con error. Solicitudes de retiro de más de 24 h borradas: N.
+```
+
+Como red extra, en la _Media Library_ de Cloudinary se pueden buscar los
+archivos con la etiqueta `vitrina-pendiente`: las fotos registradas la pierden
+al registrarse.
+
+### En local
+
+Sin configurar nada se usa el proveedor falso (`STORAGE_PROVIDER=fake` por
+defecto fuera de producción): las fotos se guardan en la carpeta temporal del
+sistema y las sirve el propio backend en `/api/media/fake/...`. Para tener datos
+de ejemplo:
+
+```bash
+docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/migrations/009_vitrina_eventos.sql   # solo si el volumen ya existía
+docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/seeds/002_vitrina_eventos.sql
+```
+
 ---
 
 ## Límites que conviene tener presentes
@@ -126,3 +268,9 @@ en local.
 - **Los PDFs viven en la base.** Cuentan contra el 1 GB de Neon. A 4 MB por
   protocolo da de sobra para el uso previsto, pero no es almacenamiento
   ilimitado.
+- **Fotos de la vitrina en Cloudinary.** El plan gratuito da 25 créditos al mes
+  (almacenamiento + transferencia + transformaciones). Con fotos reducidas a
+  2000 px en WebP (unos cientos de KB cada una) y 40 por evento, alcanza para
+  muchos eventos. La verificación de cada foto usa la Admin API de Cloudinary,
+  limitada a 500 llamadas por hora en el plan gratuito: de sobra para subir
+  fotos a mano.
