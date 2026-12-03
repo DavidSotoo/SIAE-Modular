@@ -12,7 +12,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "limpiar:huerfanas": "tsx src/scripts/limpiarHuerfanas.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

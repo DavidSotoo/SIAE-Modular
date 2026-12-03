@@ -45,6 +45,25 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
 }
 
 /**
+ * Como `authenticate`, pero sin exigir sesion: si viene un token valido
+ * popula req.user; si no viene (o no es valido) sigue como visitante. Para
+ * rutas publicas que registran quien actuo cuando se sabe (p. ej. solicitar
+ * el retiro de una foto).
+ */
+export function authenticateOptional(req: Request, _res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  const secret = process.env.JWT_SECRET;
+  if (header?.startsWith('Bearer ') && secret) {
+    try {
+      req.user = jwt.verify(header.slice(7), secret) as AuthUser;
+    } catch {
+      req.user = undefined;
+    }
+  }
+  next();
+}
+
+/**
  * Middleware RBAC: verifica que req.user tenga uno de los roles permitidos.
  * Debe usarse DESPUÉS de `authenticate`.
  *

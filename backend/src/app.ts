@@ -13,6 +13,15 @@ import advisorRequestRoutes from './routes/advisorRequest.routes.js';
 import projectRoutes from './routes/project.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
+import vitrinaRoutes from './routes/vitrina.routes.js';
+import { obtenerStorage } from './storage/index.js';
+import { salDeIp } from './services/retiroLimites.service.js';
+
+// Falla al arrancar (no en la primera subida) si el almacenamiento de fotos
+// esta mal configurado: en produccion exige Cloudinary con sus credenciales.
+obtenerStorage();
+// Igual con la sal del hash de IPs de los retiros: obligatoria en produccion.
+salDeIp();
 
 const app = express();
 
@@ -75,6 +84,7 @@ app.use('/api', teamRequestRoutes);
 app.use('/api', advisorRoutes);
 app.use('/api', advisorRequestRoutes);
 app.use('/api', projectRoutes);
+app.use('/api', vitrinaRoutes);
 app.use('/api', adminRoutes);
 
 // Health check

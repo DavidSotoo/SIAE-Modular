@@ -46,6 +46,7 @@ export const auth = (token: string) => ['Authorization', `Bearer ${token}`] as c
  * referencia `users`, asi que los proyectos van antes que los usuarios.
  */
 export async function limpiarDatosDePrueba(): Promise<void> {
+  await limpiarVitrinaDePrueba();
   await pool.query(`
     WITH proyectos AS (
       SELECT DISTINCT p.id_proyecto
@@ -62,6 +63,46 @@ export async function limpiarDatosDePrueba(): Promise<void> {
   `);
   await pool.query(`DELETE FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%'`);
 }
+
+/**
+ * Borra los eventos de prueba (titulo "TEST-" o creados por usuarios de
+ * prueba) con sus fotos, firmas y auditoria. Va antes de borrar usuarios:
+ * eventos.creado_por y media.subido_por apuntan a users sin cascada.
+ */
+export async function limpiarVitrinaDePrueba(): Promise<void> {
+  await pool.query(`
+    WITH ev AS (
+      SELECT id_evento FROM eventos
+      WHERE titulo LIKE 'TEST-%'
+         OR creado_por IN (SELECT id FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%')
+    ),
+    med AS (SELECT id_media FROM media WHERE id_evento IN (SELECT id_evento FROM ev)),
+    aud AS (
+      DELETE FROM vitrina_auditoria
+      WHERE (entidad = 'evento' AND id_entidad IN (SELECT id_evento FROM ev))
+         OR (entidad = 'media' AND id_entidad IN (SELECT id_media FROM med))
+    ),
+    fir AS (DELETE FROM media_firmas WHERE id_evento IN (SELECT id_evento FROM ev)),
+    portadas AS (UPDATE eventos SET id_portada = NULL WHERE id_evento IN (SELECT id_evento FROM ev))
+    SELECT 1
+  `);
+  await pool.query(`
+    DELETE FROM media WHERE id_evento IN (
+      SELECT id_evento FROM eventos
+      WHERE titulo LIKE 'TEST-%'
+         OR creado_por IN (SELECT id FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%')
+    )`);
+  await pool.query(`
+    DELETE FROM eventos
+    WHERE titulo LIKE 'TEST-%'
+       OR creado_por IN (SELECT id FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%')`);
+}
+
+/** PNG valido de 1x1. Basta para que el proveedor falso lea formato y tamano. */
+export const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
 
 export interface UsuariosDePrueba {
   ids: Record<string, number>;
