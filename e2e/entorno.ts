@@ -43,3 +43,13 @@ export const CODIGO_ONBOARDING = '980000777';
 
 /** Archivo donde la siembra deja las sesiones (id, token) de cada usuario. */
 export const ARCHIVO_SESIONES = 'e2e/.sesiones.json';
+
+/** Eventos de la vitrina sembrados para las pruebas (titulo con prefijo E2E-). */
+export const EVENTOS_E2E = {
+  pasado: { slug: 'e2e-feria-pasada', titulo: 'E2E-Feria pasada' },
+  proximo: { slug: 'e2e-demo-day-proximo', titulo: 'E2E-Demo day próximo' },
+  retiro: { slug: 'e2e-galeria-para-retiro', titulo: 'E2E-Galería para retiro' },
+} as const;
+
+/** Motivo de retiro sembrado con HTML, para comprobar que se escapa. */
+export const MOTIVO_RETIRO_E2E = 'Solicitud de retiro: <b>soy yo</b> en la foto';
