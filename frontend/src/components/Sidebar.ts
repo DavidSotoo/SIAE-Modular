@@ -1,5 +1,7 @@
 // Sidebar component — renderiza el menu lateral y el toggle de tema.
 // Acepta la ruta activa para marcarla y el rol para filtrar los links.
+import { cerrarSesion } from '../services/sesion.js';
+
 export interface SidebarLink {
   href: string;
   icon: string;
@@ -165,9 +167,7 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
   if (btnLogout) {
     btnLogout.addEventListener('click', (e) => {
       e.preventDefault();
-      localStorage.removeItem('siae_token');
-      localStorage.removeItem('siae_user');
-      window.location.hash = '#/login';
+      cerrarSesion();
     });
   }
 

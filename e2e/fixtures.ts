@@ -83,6 +83,11 @@ export const test = base.extend<Fixtures & Opciones>({
 
 export { expect };
 
+/** Token y usuario sembrados de un usuario de prueba (para simular el login). */
+export function sesionDe(clave: ClaveUsuario): Sesion {
+  return leerSesiones()[clave];
+}
+
 /** Espera a que la vista termine de cargar (sin esqueletos de carga visibles). */
 export async function esperarCarga(page: Page): Promise<void> {
   await expect(page.locator('#main-content > *').first()).toBeVisible();

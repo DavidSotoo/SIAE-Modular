@@ -8,6 +8,61 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-03 — Hallazgos de la auditoría QA en producción (antes de la Fase 2)
+
+**Rama:** `fix/auditoria-fase1` (desde `main`)
+
+### 1. Login tapado por "Tu sesión expiró"
+
+- **Qué se identificó:** con un token vencido guardado, abrir una ruta interna
+  mostraba solo "Error · Tu sesión expiró", sin el botón de Google. Se
+  reprodujo en producción con `#/admin`.
+- **Causa:** `api.ts` mandaba al login ante el 401 y el login se pintaba en
+  `#main-content`; después, el `catch` del panel anterior escribía su error en
+  ese mismo contenedor, encima del login.
+- **Alternativas:** revisar el `catch` de cada página (frágil: cualquier página
+  nueva repetía el error) o aislar las vistas en el router.
+- **Decisión:** cada ruta se pinta en un contenedor nuevo y el anterior sale
+  del DOM. Sus lecturas en vuelo se cancelan con `AbortController`; las
+  escrituras no, porque cortar un POST no deshace lo que el servidor ya hizo.
+  Una respuesta abortada, o un 401 que ya mandó al login, no llega al `catch`:
+  así no hay error pintado tarde ni un toast por cada petición. El login
+  distingue "Inicia sesión para continuar" de "Tu sesión expiró". Al iniciar
+  sesión regresa a la ruta pedida solo si es una ruta interna conocida y el rol
+  tiene permiso (sin redirecciones abiertas). El cliente de Google se carga
+  bajo demanda, espera hasta 8 s y ofrece "Reintentar".
+- **Resultado:** 15 pruebas e2e nuevas (`e2e/sesion.spec.ts`), incluidas rutas
+  de regreso manipuladas, varios 401 simultáneos (una sola redirección y cero
+  toasts) y "Saltar al contenido", que antes cambiaba la ruta a
+  `#main-content`.
+
+### 2. Cabeceras de seguridad del frontend
+
+- **Qué se identificó:** el frontend solo mandaba HSTS. La CSP iba en un
+  `<meta>`, que no admite `frame-ancestors`, así que cualquier sitio podía
+  meter la app en un iframe (clickjacking).
+- **Decisión:** `frontend/vercel.json` manda `X-Frame-Options`,
+  `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy` y
+  `Permissions-Policy`. `vite.config.ts` lee el mismo archivo para dev y
+  `vite preview`, con una sola fuente.
+- **Resultado:** las pruebas e2e verifican las cabeceras y el bloqueo del
+  iframe. Con las cabeceras inyectadas sobre el origen de producción, el botón
+  real de Google aparece y abre su ventana de acceso.
+
+### 3 y 4. Lista de despliegue y entorno Preview
+
+- **Qué se identificó:** el merge del PR #27 salió a producción antes de la
+  migración y las variables, y el backend estuvo caído unos 17 min. Además,
+  Preview usaba la misma `DATABASE_URL` que producción.
+- **Decisión:**
+  - plantilla de PR con la sección _Despliegue_;
+  - check "Lista de despliegue", que falla si el PR agrega una migración sin
+    marcar la casilla;
+  - `docs/despliegue.md`, secciones 7 y 8: orden obligatorio, _Instant
+    Rollback_ y una base propia para Preview.
+
+---
+
 ## 2026-12-02 — Vitrina y Eventos, Fase 1 (eventos públicos y galería moderada)
 
 **Rama:** `feat/vitrina-eventos-fase1` (desde `main`)

@@ -11,5 +11,9 @@ export default defineConfig({
     sequence: { concurrent: false },
     hookTimeout: 30000,
     testTimeout: 30000,
+    // Las pruebas usan siempre el almacenamiento falso, aunque backend/.env
+    // tenga STORAGE_PROVIDER=cloudinary: dotenv no pisa variables ya definidas,
+    // asi que este valor gana sobre el .env.
+    env: { STORAGE_PROVIDER: 'fake' },
   },
 });

@@ -88,6 +88,45 @@ Policy. Si falta o está mal, el navegador bloqueará todas las llamadas a la AP
 y la aplicación cargará pero sin datos. Al cambiarla hay que **redesplegar**,
 no basta con guardarla.
 
+### Cabeceras de seguridad
+
+`frontend/vercel.json` manda en todas las rutas:
+
+| Cabecera                  | Valor                                      | Para qué                                                         |
+| ------------------------- | ------------------------------------------ | ---------------------------------------------------------------- |
+| `X-Frame-Options`         | `DENY`                                     | Ningún sitio puede meter la app en un iframe (clickjacking).     |
+| `Content-Security-Policy` | `frame-ancestors 'none'`                   | Lo mismo, en su forma moderna. Solo esa directiva: ver abajo.    |
+| `X-Content-Type-Options`  | `nosniff`                                  | El navegador no adivina tipos (un `.txt` no se ejecuta como JS). |
+| `Referrer-Policy`         | `strict-origin-when-cross-origin`          | A otros sitios solo llega el origen, nunca la ruta con el hash.  |
+| `Permissions-Policy`      | `camera=(), microphone=(), geolocation=()` | La app no usa esas APIs; ningún script puede pedirlas.           |
+
+La CSP completa sigue en el `<meta>` que inyecta `vite.config.ts`. Un `<meta>`
+**no** puede llevar `frame-ancestors` (el navegador la ignora ahí), por eso esa
+directiva va en la cabecera. El navegador aplica las dos políticas a la vez.
+
+`vite.config.ts` lee esas mismas cabeceras de `vercel.json` y las sirve en
+`npm run dev` y en `vite preview`; las pruebas e2e (`e2e/cabeceras.spec.ts`)
+comprueban que lleguen y que un iframe de otro sitio quede bloqueado.
+
+El botón de Google no se ve afectado: es la app la que contiene el iframe de
+`accounts.google.com`, no al revés, y `frame-ancestors`/`X-Frame-Options` solo
+limitan quién puede enmarcar a la app.
+
+**Comprobar en producción** (tras cada despliegue que toque `vercel.json`):
+
+```bash
+curl -sI https://siae-modular-front.vercel.app/ | grep -iE 'x-frame|content-security|nosniff|referrer|permissions'
+curl -sI https://siae-modular-front.vercel.app/eventos | grep -i x-frame-options
+```
+
+Deben salir las cinco cabeceras en la primera y `X-Frame-Options: DENY` en la
+segunda. También sirve DevTools → Network → el documento → Response Headers.
+Después, abrir `#/login` y confirmar que aparece "Acceder con Google".
+
+En local el botón real de Google no aparece: los orígenes `localhost` no están
+autorizados en el cliente OAuth y Google responde "The given origin is not
+allowed". Las pruebas e2e usan un cliente de Google falso.
+
 ## 4. Google OAuth
 
 En la consola de Google Cloud (proyecto `siae-modular`, cliente OAuth
@@ -150,8 +189,9 @@ ejemplo para local.
 2. En _Settings → API Keys_ copiar **Cloud name**, **API Key** y **API Secret**.
    No hace falta crear un _upload preset_: las subidas van firmadas por el
    backend.
-3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_,
-   entorno _Production_):
+3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_),
+   en los entornos _Production_ **y** _Preview_ (con `RETIRO_IP_SALT` y
+   `DATABASE_URL` distintos en Preview, ver la sección 8):
 
 | Variable                | Valor                                  |
 | ----------------------- | -------------------------------------- |
@@ -250,6 +290,150 @@ de ejemplo:
 docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/migrations/009_vitrina_eventos.sql   # solo si el volumen ya existía
 docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/seeds/002_vitrina_eventos.sql
 ```
+
+## 7. Orden obligatorio de despliegue (todo PR)
+
+**Por qué:** el merge a `main` publica **solo** en producción, backend y
+frontend a la vez. Con el PR #27 el código nuevo salió antes de que existieran
+la migración 009 y las variables nuevas; el backend no arrancó y estuvo caído
+unos 17 minutos. Desde entonces, la plantilla de PR
+(`.github/pull_request_template.md`) trae la sección _Despliegue_ y este es el
+orden:
+
+**Antes del merge**
+
+1. **¿Trae migración?** (archivos nuevos en `database/migrations/`)
+   1. Respaldo: en la consola de Neon, _Branches → Create branch_ desde la
+      rama de producción, con un nombre como `respaldo-antes-010`. Se crea al
+      instante y se puede restaurar desde ahí. (Alternativa: `pg_dump`, ver la
+      sección 6.)
+   2. Aplicar la migración en producción:
+      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/0NN_*.sql`.
+      Toda migración debe poder convivir con el backend anterior (solo agregar
+      tablas o columnas); si no, hay que partirla en dos PRs.
+   3. Aplicarla también en la branch `preview` de Neon (sección 8).
+   4. Marcar en el PR la casilla "Migración aplicada en Neon".
+2. **¿Trae variables nuevas o cambiadas?** Agregarlas en el proyecto de Vercel
+   que corresponda, en **Production y en Preview** (sección 8), y marcar la
+   casilla. Una variable nueva solo la ve un despliegue hecho después de
+   guardarla.
+3. Con todo marcado y el CI en verde, hacer el merge.
+
+**Después del merge** (Vercel despliega solo, 1–2 minutos)
+
+```bash
+curl -s https://siae-modular.vercel.app/health            # {"status":"ok"}
+curl -s https://siae-modular.vercel.app/api/<ruta-nueva>  # la ruta que trae el PR
+curl -sI https://siae-modular-front.vercel.app/ | head -1 # HTTP/1.1 200 OK
+```
+
+Si `/health` no responde, revisar _Deployments → (el último) → Logs_: el
+backend dice al arrancar qué variable le falta.
+
+**Check obligatorio en CI.** El workflow `.github/workflows/pr-despliegue.yml`
+(job **"Lista de despliegue"**) falla si el PR agrega un archivo en
+`database/migrations/` y la casilla "Migración aplicada en Neon" no está
+marcada. Corre también al editar la descripción, así que basta con marcar la
+casilla para que pase. Conviene hacerlo obligatorio en _Settings → Branches →
+main → Require status checks → "Lista de despliegue"_.
+
+### Instant Rollback en Vercel
+
+Si producción falla después del merge, primero se regresa y luego se
+investiga. _Instant Rollback_ vuelve a poner en producción un despliegue
+anterior **sin reconstruirlo**, en segundos, con el código y las variables con
+las que se construyó.
+
+**Desde el panel** (en cada proyecto afectado, normalmente backend y frontend):
+
+1. Abrir el proyecto → _Deployments_.
+2. En el último despliegue de producción que funcionaba: menú `⋯` →
+   _Instant Rollback_ (también está el botón _Instant Rollback_ en la
+   página principal del proyecto).
+3. Confirmar y comprobar `/health`.
+
+**Desde la terminal:**
+
+```bash
+vercel rollback                       # al despliegue de producción anterior
+vercel rollback <url-del-despliegue>  # a uno en concreto
+vercel rollback status                # ver cómo va
+```
+
+A tener en cuenta:
+
+- En el plan gratuito (Hobby) solo se puede volver al despliegue de
+  producción **inmediatamente anterior**.
+- Tras un rollback, Vercel **deja de publicar solo** los siguientes merges a
+  `main` en producción. Cuando el arreglo esté listo, hay que promoverlo a
+  mano (_Promote to Production_) o usar _Undo Rollback_.
+- El rollback **no revierte la base de datos**. Una migración que solo agrega
+  tablas o columnas no estorba al código anterior; si hay que deshacerla,
+  usar su script de `database/rollbacks/` o restaurar la branch de respaldo.
+
+## 8. Entorno Preview (vistas previas de los PR)
+
+Vercel construye un despliegue _Preview_ del backend y del frontend por cada
+rama y PR. Ese backend corre el código **todavía sin revisar** y debe estar
+aislado de producción.
+
+### Base de datos propia: branch `preview` de Neon
+
+**Problema actual:** `DATABASE_URL` tiene el mismo valor en Production y en
+Preview, así que cada vista previa lee y **escribe** en la base de
+producción. Probar un PR en su vista previa (crear un evento, aprobar una
+solicitud, subir una foto) cambia datos reales, y un PR con una migración
+pendiente corre contra un esquema que no es el suyo.
+
+**Cómo debe quedar:**
+
+1. En Neon, _Branches → Create branch_ desde la rama de producción, con el
+   nombre `preview`. Copiar su cadena de conexión **pooled**.
+   - La branch nace con una copia de los datos de producción (incluidos datos
+     personales de alumnos): tratarla con el mismo cuidado y no compartir su
+     cadena de conexión.
+   - Se puede reiniciar desde producción cuando haga falta (_Reset from
+     parent_), pero eso descarta todo lo que se haya probado en ella.
+2. Mantener la migración al día: toda migración nueva se aplica **primero** en
+   `preview` (ahí se prueba con la vista previa del PR) y después en
+   producción, antes del merge (sección 7).
+3. En el proyecto **backend** de Vercel → _Settings → Environment Variables_:
+   - editar la `DATABASE_URL` actual y dejarla **solo** en _Production_;
+   - agregar otra `DATABASE_URL` **solo** en _Preview_ con la cadena de la
+     branch `preview`.
+4. Redesplegar una vista previa y comprobar en sus _logs_ o con un dato de
+   prueba que no aparece en producción.
+
+### Variables que deben existir también en Preview
+
+| Variable                                                               | En Preview                           |
+| ---------------------------------------------------------------------- | ------------------------------------ |
+| `DATABASE_URL`                                                         | **distinta**: la branch `preview`    |
+| `RETIRO_IP_SALT`                                                       | **distinta**: `openssl rand -hex 32` |
+| `STORAGE_PROVIDER`                                                     | `cloudinary`                         |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | las mismas que en Production         |
+| `JWT_SECRET`, `CORS_ORIGINS`, `NODE_ENV`, `ADMIN_EMAILS`               | como hoy                             |
+
+**Por qué:** las vistas previas corren con `NODE_ENV=production`, igual que
+producción, así que el backend aplica las mismas validaciones al arrancar:
+sin `RETIRO_IP_SALT` (mínimo 16 caracteres), con `STORAGE_PROVIDER` distinto
+de `cloudinary` o sin alguna de las tres credenciales de Cloudinary, **la
+función no arranca** y la vista previa del PR queda caída (todas las rutas
+responden 500). Es justo lo que pasó en producción con el PR #27; en Preview
+se ve antes del merge, que es para lo que sirve.
+
+`RETIRO_IP_SALT` va con **otro valor** en Preview: el código de una vista
+previa todavía no está revisado, y si llegara a exponer su sal no debe servir
+para calcular los hashes de IP de producción. Además, al tener bases
+distintas, compartir la sal no aporta nada.
+
+Cloudinary puede ser la misma cuenta: los nombres de archivo llevan un UUID y
+no chocan. Las fotos que se suban desde una vista previa quedan registradas en
+la base `preview`, así que su limpieza de huérfanas se corre con la
+`DATABASE_URL` de esa branch.
+
+Las variables de Vercel solo llegan a los despliegues creados **después** de
+guardarlas: tras cambiarlas, redesplegar la vista previa.
 
 ---
 
