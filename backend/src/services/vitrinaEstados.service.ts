@@ -3,6 +3,7 @@
 // tocar la base, y cada transicion aplicada queda en vitrina_auditoria.
 import type { EstadoEvento } from '../models/evento.model.js';
 import type { EstadoMedia } from '../models/media.model.js';
+import type { EstadoFicha } from '../models/ficha.model.js';
 import { conflict } from '../utils/errors.js';
 
 /**
@@ -27,6 +28,44 @@ export const TRANSICIONES_MEDIA: Record<EstadoMedia, readonly EstadoMedia[]> = {
   retirada: ['aprobada', 'rechazada'],
   rechazada: [],
 };
+
+/**
+ * Fichas de proyecto (Fase 2).
+ *   borrador -> en_revision: el equipo la envia (con consentimiento completo).
+ *   en_revision -> publicada | rechazada: el mentor asignado o la coordinacion.
+ *   en_revision | publicada -> borrador: un integrante revoca su consentimiento.
+ *   * -> retirada: el equipo o la coordinacion la quitan del sitio publico.
+ *   retirada -> borrador: el equipo la retoma (necesita aprobarse otra vez).
+ *   retirada -> publicada: solo historicos, los restaura la coordinacion.
+ */
+export const TRANSICIONES_FICHA: Record<EstadoFicha, readonly EstadoFicha[]> = {
+  borrador: ['en_revision', 'retirada'],
+  en_revision: ['publicada', 'rechazada', 'borrador', 'retirada'],
+  rechazada: ['en_revision', 'retirada'],
+  publicada: ['borrador', 'retirada'],
+  retirada: ['borrador', 'publicada'],
+};
+
+const NOMBRE_ESTADO_FICHA: Record<EstadoFicha, string> = {
+  borrador: 'borrador',
+  en_revision: 'en revisión',
+  publicada: 'publicada',
+  rechazada: 'rechazada',
+  retirada: 'retirada',
+};
+
+export function puedeTransicionarFicha(de: EstadoFicha, a: EstadoFicha): boolean {
+  return TRANSICIONES_FICHA[de].includes(a);
+}
+
+export function asegurarTransicionFicha(de: EstadoFicha, a: EstadoFicha): void {
+  if (!puedeTransicionarFicha(de, a)) {
+    throw conflict(
+      `Una ficha ${NOMBRE_ESTADO_FICHA[de]} no puede pasar a ${NOMBRE_ESTADO_FICHA[a]}`,
+      'TRANSICION_INVALIDA',
+    );
+  }
+}
 
 export function puedeTransicionarEvento(de: EstadoEvento, a: EstadoEvento): boolean {
   return TRANSICIONES_EVENTO[de].includes(a);

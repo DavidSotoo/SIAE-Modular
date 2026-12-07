@@ -158,24 +158,20 @@ describe('RBAC de la vitrina', () => {
     expect(reg.status).toBe(403);
   });
 
-  it.each([
-    ['alumno', () => alumno],
-    ['mentor', () => mentor],
-  ])(
-    '%s: la subida se corta en requireRole, antes de validar o llegar al service',
-    async (_q, token) => {
-      // Cuerpo invalido a proposito: si el rol no se revisara en la ruta, la
-      // validacion responderia 400 (o el service su propio 403).
-      for (const ruta of ['/api/media/firma', '/api/media']) {
-        const res = await request(app)
-          .post(ruta)
-          .set('Authorization', `Bearer ${token()}`)
-          .send({ basura: true });
-        expect(res.status).toBe(403);
-        expect(res.body.error).toBe('Se requiere rol: admin');
-      }
-    },
-  );
+  // Fase 2: la subida se abrio a proposito al alumno (solo para la ficha de su
+  // equipo; lo cubre tests/fichas-rutas.test.ts). El mentor sigue fuera.
+  it('mentor: la subida se corta en requireRole, antes de validar o llegar al service', async () => {
+    // Cuerpo invalido a proposito: si el rol no se revisara en la ruta, la
+    // validacion responderia 400 (o el service su propio 403).
+    for (const ruta of ['/api/media/firma', '/api/media']) {
+      const res = await request(app)
+        .post(ruta)
+        .set('Authorization', `Bearer ${mentor}`)
+        .send({ basura: true });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe('Se requiere rol: admin o alumno');
+    }
+  });
 
   it('pedir firma sin sesion responde 401', async () => {
     const res = await request(app)

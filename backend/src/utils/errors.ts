@@ -8,6 +8,8 @@ export class AppError extends Error {
     public readonly message: string,
     public readonly statusCode: number,
     public readonly code?: string,
+    /** Campos extra para el cliente (p. ej. quiénes faltan por consentir). */
+    public readonly datos?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'AppError';

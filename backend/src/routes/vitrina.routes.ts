@@ -1,16 +1,27 @@
-// Rutas de Vitrina y Eventos (Fase 1).
+// Rutas de Vitrina y Eventos (Fases 1 y 2).
 //
-//   Publicas (sin sesion):   GET  /public/eventos, /public/eventos/:slug
+//   Publicas (sin sesion):   GET  /public/eventos, /public/eventos/:slug (con agenda)
+//                            GET  /public/fichas, /public/fichas/filtros,
+//                                 /public/fichas/:slug, /public/destacados
 //                            POST /media/:id/solicitar-retiro  (limites por IP y
 //                            por evento en Postgres; ver retiroLimites.service)
-//   Coordinacion (admin):    /admin/eventos..., /admin/media...
-//   Subida (admin):          POST /media/firma, POST /media. requireRole y,
-//                            ademas, el service valida el rol (defensa en
-//                            profundidad). La Fase 2 abrira la subida a alumnos
-//                            a proposito, cambiando ambos.
+//   Alumno:                  /vitrina/mi-ficha... (su equipo; el service lo valida)
+//   Mentor y coordinacion:   /vitrina/revisiones, /vitrina/fichas/:id/aprobar|rechazar
+//                            (el service exige ser el mentor asignado o admin)
+//   Coordinacion (admin):    /admin/eventos..., /admin/media..., /admin/fichas...
+//   Subida (admin, alumno):  POST /media/firma, POST /media. Abierta al alumno a
+//                            proposito en la Fase 2, solo para la ficha de su
+//                            equipo: requireRole con la lista explicita y, ademas,
+//                            el service valida rol y propiedad (un alumno nunca
+//                            sube a un evento ni a la ficha de otro equipo).
 import { Router } from 'express';
 import multer from 'multer';
-import { authenticate, authenticateOptional, requireRole } from '../middleware/auth.js';
+import {
+  authenticate,
+  authenticateOptional,
+  requireOnboarded,
+  requireRole,
+} from '../middleware/auth.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
   actualizarHandler,
@@ -29,11 +40,38 @@ import {
   registrarHandler,
   solicitarRetiroHandler,
 } from '../controllers/media.controller.js';
+import {
+  accionAdminHandler,
+  agendaHandler,
+  aprobarHandler,
+  buscarPublicasHandler,
+  crearHistoricoHandler,
+  darConsentimientoHandler,
+  destacadosHandler,
+  enviarMiFichaHandler,
+  filtrosPublicosHandler,
+  guardarMiFichaHandler,
+  listarAdminHandler as listarFichasAdminHandler,
+  miFichaHandler,
+  obtenerAdminHandler as obtenerFichaAdminHandler,
+  obtenerPublicaHandler,
+  quitarConsentimientoHandler,
+  rechazarHandler,
+  retirarMiFichaHandler,
+  revisionesHandler,
+} from '../controllers/ficha.controller.js';
 import { crearHandlersFake } from '../controllers/fakeStorage.controller.js';
 import {
+  accionFichaBody,
+  agendaBody,
   eventoBody,
   eventosPublicosQuery,
+  fichaBody,
+  fichasPublicasQuery,
   firmaBody,
+  historicoBody,
+  motivoBody,
+  paramsIdFicha,
   moderacionQuery,
   moderarBody,
   paramsIdEvento,
@@ -52,6 +90,11 @@ const router = Router();
 // ─── Publico ───────────────────────────────────────────────────────────────
 router.get('/public/eventos', validateQuery(eventosPublicosQuery), listarPublicosHandler);
 router.get('/public/eventos/:slug', validateParams(paramsSlug), obtenerPublicoHandler);
+router.get('/public/fichas', validateQuery(fichasPublicasQuery), buscarPublicasHandler);
+// Antes de /:slug: "filtros" tambien cumple el formato de un slug.
+router.get('/public/fichas/filtros', filtrosPublicosHandler);
+router.get('/public/fichas/:slug', validateParams(paramsSlug), obtenerPublicaHandler);
+router.get('/public/destacados', destacadosHandler);
 
 // El limite de retiros NO es un middleware en memoria: en Vercel cada
 // instancia tendria su propio contador. Lo aplica media.service en Postgres.
@@ -80,21 +123,66 @@ admin.delete('/eventos/:id', validateParams(paramsIdEvento), archivarHandler);
 admin.post('/eventos/:id/publicar', validateParams(paramsIdEvento), publicarHandler);
 admin.get('/media', validateQuery(moderacionQuery), colaModeracionHandler);
 admin.patch('/media/:id', validateParams(paramsIdMedia), validateBody(moderarBody), moderarHandler);
+admin.put(
+  '/eventos/:id/proyectos',
+  validateParams(paramsIdEvento),
+  validateBody(agendaBody),
+  agendaHandler,
+);
+admin.get('/fichas', listarFichasAdminHandler);
+admin.post('/fichas', validateBody(historicoBody), crearHistoricoHandler);
+admin.get('/fichas/:id', validateParams(paramsIdFicha), obtenerFichaAdminHandler);
+admin.patch(
+  '/fichas/:id',
+  validateParams(paramsIdFicha),
+  validateBody(accionFichaBody),
+  accionAdminHandler,
+);
 
 router.use('/admin', admin);
 
-// ─── Subida (solo coordinacion en la Fase 1) ───────────────────────────────
+// ─── Fichas: alumno ────────────────────────────────────────────────────────
+const alumno = Router();
+alumno.use(authenticate, requireRole('alumno'), requireOnboarded);
+
+alumno.get('/', miFichaHandler);
+alumno.put('/', validateBody(fichaBody), guardarMiFichaHandler);
+alumno.post('/enviar', enviarMiFichaHandler);
+alumno.post('/retirar', validateBody(motivoBody), retirarMiFichaHandler);
+alumno.post('/consentimiento', darConsentimientoHandler);
+alumno.delete('/consentimiento', quitarConsentimientoHandler);
+
+// Montado en su propia ruta: el use() de arriba no debe alcanzar a
+// /vitrina/revisiones (un mentor recibiria el 403 de alumno).
+router.use('/vitrina/mi-ficha', alumno);
+
+// ─── Fichas: mentor y coordinacion ─────────────────────────────────────────
+const revision = Router();
+revision.use(authenticate, requireRole('mentor', 'admin'));
+
+revision.get('/revisiones', revisionesHandler);
+revision.post('/fichas/:id/aprobar', validateParams(paramsIdFicha), aprobarHandler);
+revision.post(
+  '/fichas/:id/rechazar',
+  validateParams(paramsIdFicha),
+  validateBody(motivoBody),
+  rechazarHandler,
+);
+
+router.use('/vitrina', revision);
+
+// ─── Subida (coordinacion; alumno solo para la ficha de su equipo) ─────────
 router.post(
   '/media/firma',
   authenticate,
-  requireRole('admin'),
+  requireRole('admin', 'alumno'),
   validateBody(firmaBody),
   firmaHandler,
 );
 router.post(
   '/media',
   authenticate,
-  requireRole('admin'),
+  requireRole('admin', 'alumno'),
   validateBody(registrarMediaBody),
   registrarHandler,
 );

@@ -46,6 +46,7 @@ export const auth = (token: string) => ['Authorization', `Bearer ${token}`] as c
  * referencia `users`, asi que los proyectos van antes que los usuarios.
  */
 export async function limpiarDatosDePrueba(): Promise<void> {
+  await limpiarFichasDePrueba();
   await limpiarVitrinaDePrueba();
   await pool.query(`
     WITH proyectos AS (
@@ -62,6 +63,28 @@ export async function limpiarDatosDePrueba(): Promise<void> {
     DELETE FROM projects WHERE id_proyecto IN (SELECT id_proyecto FROM proyectos)
   `);
   await pool.query(`DELETE FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%'`);
+}
+
+/**
+ * Borra las fichas de prueba: las de proyectos de prueba (titulo "TEST-" o con
+ * integrantes 99...) y las que se llaman "TEST-..." (historicos), con sus
+ * fotos y su auditoria. Consentimientos, tecnologias, agenda y firmas se van
+ * por ON DELETE CASCADE. Va antes que los proyectos (la FK no tiene cascada).
+ */
+export async function limpiarFichasDePrueba(): Promise<void> {
+  const fichas = `SELECT id_ficha FROM vitrina_fichas
+    WHERE nombre LIKE 'TEST-%'
+       OR id_proyecto IN (
+            SELECT id_proyecto FROM projects WHERE titulo LIKE 'TEST-%'
+            UNION
+            SELECT id_proyecto FROM project_members WHERE codigo_alumno LIKE '99%'
+          )`;
+  await pool.query(`
+    DELETE FROM vitrina_auditoria
+    WHERE (entidad = 'ficha' AND id_entidad IN (${fichas}))
+       OR (entidad = 'media' AND id_entidad IN (SELECT id_media FROM media WHERE id_ficha IN (${fichas})))`);
+  await pool.query(`DELETE FROM media WHERE id_ficha IN (${fichas})`);
+  await pool.query(`DELETE FROM vitrina_fichas WHERE id_ficha IN (${fichas})`);
 }
 
 /**

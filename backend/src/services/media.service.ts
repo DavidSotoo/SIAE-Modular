@@ -7,7 +7,9 @@ import {
   cambiarEstadoMedia,
   consumirFirma,
   contarMediaActivaDeEvento,
+  contarMediaActivaDeFicha,
   firmasHuerfanas,
+  obtenerFirma,
   insertarFirma,
   insertarMedia,
   listarMediaParaModeracion,
@@ -39,6 +41,7 @@ import type { Rol } from '../models/user.model.js';
 import { obtenerStorage } from '../storage/index.js';
 import { FORMATOS_PERMITIDOS, MAX_BYTES_FOTO } from '../storage/storageProvider.js';
 import { asegurarTransicionMedia } from './vitrinaEstados.service.js';
+import { MAX_FOTOS_FICHA, MAX_POSTERS_FICHA, asegurarPuedeSubirAFicha } from './ficha.service.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 
 /** Fotos por evento; cuentan todas menos las rechazadas. */
@@ -66,8 +69,10 @@ export const ACCIONES_MODERACION = {
 } as const satisfies Record<string, EstadoMedia>;
 export type AccionModeracion = keyof typeof ACCIONES_MODERACION;
 
+/** Exactamente uno de id_evento o id_ficha (lo garantiza el schema). */
 export interface SolicitudFirma {
-  id_evento: number;
+  id_evento?: number;
+  id_ficha?: number;
   tipo_mime: string;
   bytes: number;
   tipo?: TipoMedia;
@@ -86,10 +91,35 @@ export interface RegistroFoto {
   credito?: string | null;
 }
 
-/** Quien sube: en la Fase 1 solo la coordinacion sube fotos de eventos. */
-function asegurarPuedeSubir(rol: Rol): void {
+/**
+ * Quien sube: las fotos de eventos, solo la coordinacion. Las de una ficha, la
+ * coordinacion o un alumno de ese equipo (lo decide ficha.service).
+ */
+function asegurarPuedeSubirAEvento(rol: Rol): void {
   if (rol !== 'admin') {
     throw forbidden('Solo la coordinación puede subir fotos de eventos');
+  }
+}
+
+/** Limite de la ficha por tipo: 8 fotos mas 1 poster (sin contar rechazadas). */
+async function asegurarCupoFicha(tipo: TipoMedia, contar: () => Promise<number>): Promise<void> {
+  const maximo = tipo === 'poster' ? MAX_POSTERS_FICHA : MAX_FOTOS_FICHA;
+  if ((await contar()) >= maximo) {
+    throw conflict(
+      tipo === 'poster'
+        ? 'La ficha ya tiene su póster'
+        : `La ficha ya tiene el máximo de ${MAX_FOTOS_FICHA} fotos`,
+      'LIMITE_FOTOS',
+    );
+  }
+}
+
+function validarArchivo(s: SolicitudFirma): void {
+  if (!(TIPOS_MIME_PERMITIDOS as readonly string[]).includes(s.tipo_mime)) {
+    throw badRequest('Solo se permiten fotos JPG, PNG o WebP', 'FORMATO_NO_PERMITIDO');
+  }
+  if (!Number.isInteger(s.bytes) || s.bytes <= 0 || s.bytes > MAX_BYTES_FOTO) {
+    throw badRequest('La foto no puede pesar más de 10 MB', 'ARCHIVO_DEMASIADO_GRANDE');
   }
 }
 
@@ -123,26 +153,41 @@ export async function emitirFirma(
   idUsuario: number,
   rol: Rol,
 ): Promise<FirmaEmitida> {
-  asegurarPuedeSubir(rol);
-  if (!(TIPOS_MIME_PERMITIDOS as readonly string[]).includes(s.tipo_mime)) {
-    throw badRequest('Solo se permiten fotos JPG, PNG o WebP', 'FORMATO_NO_PERMITIDO');
-  }
-  if (!Number.isInteger(s.bytes) || s.bytes <= 0 || s.bytes > MAX_BYTES_FOTO) {
-    throw badRequest('La foto no puede pesar más de 10 MB', 'ARCHIVO_DEMASIADO_GRANDE');
+  const tipo = s.tipo ?? 'foto';
+  let carpeta: string;
+  if (s.id_ficha !== undefined) {
+    const idFicha = s.id_ficha;
+    await asegurarPuedeSubirAFicha(idFicha, { id: idUsuario, rol });
+    validarArchivo(s);
+    await asegurarCupoFicha(tipo, () => contarMediaActivaDeFicha(idFicha, tipo));
+    carpeta = `vitrina/fichas/${idFicha}`;
+  } else if (s.id_evento !== undefined) {
+    const idEvento = s.id_evento;
+    asegurarPuedeSubirAEvento(rol);
+    validarArchivo(s);
+    const evento = await obtenerEvento(idEvento);
+    if (!evento) throw notFound('Evento no encontrado');
+    if (evento.estado === 'archivado') {
+      throw conflict('No se pueden subir fotos a un evento archivado', 'EVENTO_ARCHIVADO');
+    }
+    // Primer chequeo del limite (rapido, sin bloqueo). El definitivo se hace al
+    // registrar, con la fila del evento bloqueada.
+    await asegurarCupo(idEvento, () => contarMediaActivaDeEvento(idEvento));
+    carpeta = `vitrina/eventos/${idEvento}`;
+  } else {
+    throw badRequest('Indica el evento o la ficha de la foto', 'DESTINO_REQUERIDO');
   }
 
-  const evento = await obtenerEvento(s.id_evento);
-  if (!evento) throw notFound('Evento no encontrado');
-  if (evento.estado === 'archivado') {
-    throw conflict('No se pueden subir fotos a un evento archivado', 'EVENTO_ARCHIVADO');
-  }
-  // Primer chequeo del limite (rapido, sin bloqueo). El definitivo se hace al
-  // registrar, con la fila del evento bloqueada.
-  await asegurarCupo(s.id_evento, () => contarMediaActivaDeEvento(s.id_evento));
-
-  const publicId = `vitrina/eventos/${s.id_evento}/${randomUUID()}`;
+  const publicId = `${carpeta}/${randomUUID()}`;
   const expiraEn = new Date(Date.now() + VIGENCIA_FIRMA_MS);
-  await insertarFirma(publicId, s.id_evento, idUsuario, s.tipo ?? 'foto', expiraEn);
+  await insertarFirma({
+    publicId,
+    idEvento: s.id_evento ?? null,
+    idFicha: s.id_ficha ?? null,
+    idUsuario,
+    tipo,
+    expiraEn,
+  });
 
   const { url, campos } = obtenerStorage().firmarSubida(publicId);
   return { public_id: publicId, url, campos, expira_en: expiraEn.toISOString() };
@@ -155,8 +200,9 @@ export async function emitirFirma(
  *    usuario). Queda consumida aunque algo despues falle.
  * 2. Pregunta al proveedor por el recurso: la URL, formato, tamano y
  *    dimensiones salen de ahi, nunca de lo que mande el cliente.
- * 3. En una transaccion que bloquea la fila del evento, vuelve a contar el
- *    limite de 40 (dos subidas simultaneas no lo pueden rebasar) e inserta.
+ * 3. En una transaccion que bloquea la fila del evento (o de la ficha),
+ *    vuelve a contar el limite (40 por evento; 8 fotos + 1 poster por ficha)
+ *    e inserta. Lo de la coordinacion nace aprobado; lo del equipo, pendiente.
  * Si 2 o 3 fallan, el archivo se borra del proveedor.
  */
 export async function registrarFoto(
@@ -164,7 +210,14 @@ export async function registrarFoto(
   idUsuario: number,
   rol: Rol,
 ): Promise<MediaRow> {
-  asegurarPuedeSubir(rol);
+  // Solo la coordinacion registra fotos de eventos; los demas, solo con una
+  // firma de ficha emitida para ellos mismos. Se revisa antes de consumirla.
+  if (rol !== 'admin') {
+    const previa = await obtenerFirma(r.public_id);
+    if (!previa || previa.id_ficha === null || previa.id_usuario !== idUsuario) {
+      throw forbidden('Solo puedes registrar fotos de la ficha de tu equipo');
+    }
+  }
   const textoAlt = r.texto_alt.trim();
   if (textoAlt.length === 0 || textoAlt.length > MAX_TEXTO_ALT) {
     throw badRequest(
@@ -200,16 +253,27 @@ export async function registrarFoto(
       );
     }
 
-    // Lo que sube la coordinacion nace aprobado; el resto (fases siguientes)
-    // entra como pendiente a la cola de moderacion.
+    // Lo que sube la coordinacion nace aprobado; lo del equipo entra como
+    // pendiente a la cola de moderacion.
     const estado: EstadoMedia = rol === 'admin' ? 'aprobada' : 'pendiente';
     const media = await withTransaction(async (client) => {
-      const evento = await bloquearEvento(firma.id_evento, client);
-      if (!evento) throw notFound('Evento no encontrado');
-      if (evento.estado === 'archivado') {
-        throw conflict('No se pueden subir fotos a un evento archivado', 'EVENTO_ARCHIVADO');
+      const { id_evento: idEvento, id_ficha: idFicha } = firma;
+      if (idFicha !== null) {
+        // Bloquea la ficha y vuelve a validar permiso y limite: dos subidas
+        // simultaneas no pueden rebasar 8 fotos + 1 poster.
+        await asegurarPuedeSubirAFicha(idFicha, { id: idUsuario, rol }, client);
+        await asegurarCupoFicha(firma.tipo, () =>
+          contarMediaActivaDeFicha(idFicha, firma.tipo, client),
+        );
+      } else if (idEvento !== null) {
+        asegurarPuedeSubirAEvento(rol);
+        const evento = await bloquearEvento(idEvento, client);
+        if (!evento) throw notFound('Evento no encontrado');
+        if (evento.estado === 'archivado') {
+          throw conflict('No se pueden subir fotos a un evento archivado', 'EVENTO_ARCHIVADO');
+        }
+        await asegurarCupo(idEvento, () => contarMediaActivaDeEvento(idEvento, client));
       }
-      await asegurarCupo(firma.id_evento, () => contarMediaActivaDeEvento(firma.id_evento, client));
 
       const nueva = await insertarMedia(
         {
@@ -222,6 +286,7 @@ export async function registrarFoto(
           textoAlt,
           credito,
           idEvento: firma.id_evento,
+          idFicha: firma.id_ficha,
           estado,
           subidoPor: idUsuario,
         },
@@ -237,7 +302,7 @@ export async function registrarFoto(
           comentario:
             estado === 'aprobada'
               ? 'Subida por la coordinación (aprobada al subir)'
-              : 'Foto subida',
+              : 'Foto subida por el equipo (pendiente de moderación)',
         },
         client,
       );

@@ -94,7 +94,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof AppError) {
-    return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    return res.status(err.statusCode).json({ ...err.datos, error: err.message, code: err.code });
   }
   console.error('[Unhandled error]', err);
   res.status(500).json({ error: 'Error interno del servidor' });
