@@ -40,6 +40,11 @@ const soloHora = new Intl.DateTimeFormat(LOCALE, {
   timeZone: ZONA,
 });
 
+/** "10:30 a.m." (hora de Guadalajara) */
+export function formatearHora(valor: string | Date): string {
+  return soloHora.format(new Date(valor));
+}
+
 const diaLargo = new Intl.DateTimeFormat(LOCALE, {
   weekday: 'long',
   day: 'numeric',

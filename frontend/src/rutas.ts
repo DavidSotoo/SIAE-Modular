@@ -12,10 +12,13 @@ const RUTAS: Record<string, Rol | null> = {
   '/equipo': 'alumno',
   '/asesores': 'alumno',
   '/proyecto': 'alumno',
+  '/mi-vitrina': 'alumno',
   '/mentor': 'mentor',
+  '/revisiones-vitrina': 'mentor',
   '/admin': 'admin',
   '/admin/eventos': 'admin',
   '/admin/moderacion': 'admin',
+  '/admin/fichas': 'admin',
 };
 
 /** Pagina de inicio de cada rol (tras iniciar sesion o al pedir una ruta prohibida). */

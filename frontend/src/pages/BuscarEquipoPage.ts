@@ -58,7 +58,7 @@ export class BuscarEquipoPage {
   private buildLayout() {
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Buscar Equipo</h2>
+        <h1>Buscar Equipo</h1>
         <p>Explora alumnos para invitar o revisa tus solicitudes de equipo.</p>
       </div>
       <div class="tabs">
@@ -105,9 +105,9 @@ export class BuscarEquipoPage {
         <div id="search-results-container"></div>
       </div>
       <div id="tab-solicitudes" class="tab-panel">
-        <h3 class="text-title mb-4">Recibidas</h3>
+        <h2 class="text-title mb-4">Recibidas</h2>
         <div id="req-recibidas" class="cards-grid mb-8"></div>
-        <h3 class="text-title mb-4">Enviadas</h3>
+        <h2 class="text-title mb-4">Enviadas</h2>
         <div id="req-enviadas" class="cards-grid"></div>
       </div>
     `;

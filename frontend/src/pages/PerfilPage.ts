@@ -134,7 +134,7 @@ export class PerfilPage {
           <div class="pv-hero-body">
             <div class="pv-avatar">${avatarInner}</div>
             <div class="pv-hero-info">
-              <div class="pv-name">${escapeHtml(me.nombre)}</div>
+              <h1 class="pv-name">${escapeHtml(me.nombre)}</h1>
               ${
                 me.email
                   ? `<div class="pv-code">
@@ -218,7 +218,7 @@ export class PerfilPage {
           <div class="pv-hero-body">
             <div class="pv-avatar">${avatarInner}</div>
             <div class="pv-hero-info">
-              <div class="pv-name">${escapeHtml(p.nombre)}</div>
+              <h1 class="pv-name">${escapeHtml(p.nombre)}</h1>
               <div class="pv-code">
                 <span class="material-symbols-outlined" style="font-size:14px">badge</span>
                 ${escapeHtml(p.codigo_cucei)}
@@ -304,7 +304,7 @@ export class PerfilPage {
             <span class="material-symbols-outlined" style="font-size:18px">arrow_back</span>
             Ver perfil
           </button>
-          <h2 style="margin:0;">Editar perfil</h2>
+          <h1 style="margin:0;">Editar perfil</h1>
         </div>
         <p>Actualiza tu información, habilidades y áreas de interés.</p>
       </div>

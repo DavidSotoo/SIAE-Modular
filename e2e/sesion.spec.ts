@@ -76,7 +76,7 @@ test('al iniciar sesion regresa a la ruta pedida si el rol tiene permiso', async
   await page.goto('/#/admin/eventos');
   await botonGoogle(page).click();
   await expect(page).toHaveURL(/#\/admin\/eventos$/);
-  await expect(page.getByRole('heading', { name: 'Eventos', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Eventos', level: 1 })).toBeVisible();
 });
 
 test('si el rol no tiene permiso para la ruta pedida, va a su inicio', async ({ page }) => {
@@ -196,7 +196,7 @@ test('cerrar sesion lleva al login sin aviso', async ({ page, iniciarSesion }) =
 });
 
 test.describe('cambio de ruta', () => {
-  test('solo queda el contenedor de la ruta actual y el foco va al contenido', async ({
+  test('solo queda el contenedor de la ruta actual y el foco va al titulo de la vista', async ({
     page,
     iniciarSesion,
   }) => {
@@ -205,9 +205,12 @@ test.describe('cambio de ruta', () => {
     await expect(page.getByRole('heading', { name: 'Panel Administrativo' })).toBeVisible();
     const menu = page.getByRole('navigation', { name: 'Menú lateral' });
     await menu.locator('a[href="#/admin/eventos"]').click();
-    await expect(page.getByRole('heading', { name: 'Eventos', level: 2 })).toBeVisible();
+    const titulo = page.getByRole('heading', { name: 'Eventos', level: 1 });
+    await expect(titulo).toBeVisible();
     await expect(page.locator('#main-content > *')).toHaveCount(1);
-    await expect(page.locator('#main-content')).toBeFocused();
+    // Cada vista tiene su h1: el router le pasa el foco (antes el h1 era el
+    // logo del menu y el foco caia en el contenedor).
+    await expect(titulo).toBeFocused();
   });
 
   test('las lecturas de la ruta anterior se cancelan, sin toasts', async ({
@@ -226,7 +229,7 @@ test.describe('cambio de ruta', () => {
     });
     await page.goto('/#/admin');
     await page.evaluate(() => (location.hash = '#/admin/eventos'));
-    await expect(page.getByRole('heading', { name: 'Eventos', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Eventos', level: 1 })).toBeVisible();
     await expect.poll(() => abortadas).toEqual([expect.stringMatching(/ABORTED/)]);
     await expect(page.locator('#toast-container > *')).toHaveCount(0);
   });

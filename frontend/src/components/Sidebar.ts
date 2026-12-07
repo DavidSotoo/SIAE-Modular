@@ -14,10 +14,12 @@ const ALUMNO_LINKS: SidebarLink[] = [
   { href: '#/equipo', icon: 'group_search', label: 'Buscar Equipo' },
   { href: '#/asesores', icon: 'school', label: 'Buscar Asesor' },
   { href: '#/proyecto', icon: 'folder_managed', label: 'Mi Proyecto' },
+  { href: '#/mi-vitrina', icon: 'storefront', label: 'Mi vitrina' },
 ];
 
 const MENTOR_LINKS: SidebarLink[] = [
   { href: '#/mentor', icon: 'supervisor_account', label: 'Panel de Asesor' },
+  { href: '#/revisiones-vitrina', icon: 'fact_check', label: 'Revisiones de vitrina' },
   { href: '#/perfil', icon: 'person', label: 'Mi Perfil' },
 ];
 
@@ -25,16 +27,20 @@ const ADMIN_LINKS: SidebarLink[] = [
   { href: '#/admin', icon: 'admin_panel_settings', label: 'Panel Admin' },
   { href: '#/admin/eventos', icon: 'event', label: 'Eventos' },
   { href: '#/admin/moderacion', icon: 'photo_library', label: 'Moderación de fotos' },
+  { href: '#/admin/fichas', icon: 'storefront', label: 'Fichas de la vitrina' },
   { href: '#/perfil', icon: 'person', label: 'Mi Perfil' },
 ];
 
-// Sitio publico de eventos (ruta sin hash): visible para todos los roles.
-const LINK_PUBLICO: SidebarLink = { href: '/eventos', icon: 'public', label: 'Eventos públicos' };
+// Sitio publico (rutas sin hash): visible para todos los roles.
+const LINKS_PUBLICOS: SidebarLink[] = [
+  { href: '/vitrina', icon: 'travel_explore', label: 'Vitrina de proyectos' },
+  { href: '/eventos', icon: 'public', label: 'Eventos públicos' },
+];
 
 function linksForRol(rol?: Rol): SidebarLink[] {
-  if (rol === 'admin') return [...ADMIN_LINKS, LINK_PUBLICO];
-  if (rol === 'mentor') return [...MENTOR_LINKS, LINK_PUBLICO];
-  return [...ALUMNO_LINKS, LINK_PUBLICO];
+  if (rol === 'admin') return [...ADMIN_LINKS, ...LINKS_PUBLICOS];
+  if (rol === 'mentor') return [...MENTOR_LINKS, ...LINKS_PUBLICOS];
+  return [...ALUMNO_LINKS, ...LINKS_PUBLICOS];
 }
 
 // ─── Theme management ──────────────────────────────────────────────────────
@@ -64,11 +70,10 @@ function updateToggleBtn(btn: HTMLButtonElement): void {
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const icon = btn.querySelector('.material-symbols-outlined')!;
   const label = btn.querySelector('.theme-toggle__label')!;
-  icon.textContent = isDark ? 'dark_mode' : 'light_mode';
-  label.textContent = isDark ? 'Modo oscuro' : 'Modo claro';
-  // El nombre accesible debe empezar con el texto visible (WCAG 2.5.3), para
-  // que quien usa control por voz pueda activarlo diciendo lo que ve.
-  btn.setAttribute('aria-label', label.textContent + ', cambiar tema');
+  // El boton dice lo que hace al pulsarlo (la accion), no el tema actual. El
+  // texto visible es su nombre accesible (WCAG 2.5.3): el icono es decorativo.
+  icon.textContent = isDark ? 'light_mode' : 'dark_mode';
+  label.textContent = isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
 }
 
 // ─── Navegacion movil ──────────────────────────────────────────────────────
@@ -127,7 +132,7 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
   container.setAttribute('role', 'navigation');
   container.setAttribute('aria-label', 'Menú lateral');
   container.innerHTML =
-    '<div class="sidebar__brand"><h1>SIAE</h1><p>CUCEI · Informática</p></div>' +
+    '<div class="sidebar__brand"><p class="sidebar__logo">SIAE</p><p>CUCEI · Informática</p></div>' +
     '<div class="sidebar__nav">' +
     linksForRol(rol)
       .map(
@@ -148,9 +153,9 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
     '</div>' +
     '<div class="sidebar__footer">' +
     // Theme toggle pill
-    '<button class="theme-toggle" id="btn-theme">' +
-    '<span class="material-symbols-outlined">light_mode</span>' +
-    '<span class="theme-toggle__label">Modo claro</span>' +
+    '<button type="button" class="theme-toggle" id="btn-theme">' +
+    '<span class="material-symbols-outlined" aria-hidden="true">dark_mode</span>' +
+    '<span class="theme-toggle__label">Cambiar a modo oscuro</span>' +
     '</button>' +
     // Logout
     '<a href="#" id="btn-logout">' +

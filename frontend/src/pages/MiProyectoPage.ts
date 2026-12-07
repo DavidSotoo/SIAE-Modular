@@ -41,7 +41,7 @@ export class MiProyectoPage {
     if (this.project === null) {
       this.container.innerHTML = `
         <div class="section-header">
-          <h2>Mi Proyecto</h2>
+          <h1>Mi Proyecto</h1>
           <p>No tienes un proyecto activo. Crea uno para poder buscar equipo y asesor.</p>
         </div>
         <div class="card card--md">
@@ -201,7 +201,7 @@ export class MiProyectoPage {
     this.container.innerHTML = `
       <div class="section-header" style="display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
-          <h2>Mi Proyecto</h2>
+          <h1>Mi Proyecto</h1>
           <p>Detalles de tu proyecto actual, asesor y estado del protocolo.</p>
         </div>
         ${folioBadge}
@@ -213,7 +213,7 @@ export class MiProyectoPage {
           <div style="display:flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem;">
             <div>
               <div class="text-label-sm">TÍTULO</div>
-              <h3 class="text-title">${escapeHtml(this.project.titulo)}</h3>
+              <h2 class="text-title">${escapeHtml(this.project.titulo)}</h2>
               ${this.project.descripcion ? `<p class="text-muted mt-2" style="white-space: pre-line; max-width: 70ch;">${escapeHtml(this.project.descripcion)}</p>` : ''}
             </div>
           </div>
@@ -227,12 +227,12 @@ export class MiProyectoPage {
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-6);">
           
           <div class="card card--md">
-            <h3 class="text-title mb-4">Equipo de Trabajo</h3>
+            <h2 class="text-title mb-4">Equipo de Trabajo</h2>
             <div>${membersHtml}</div>
           </div>
 
           <div class="card card--md">
-            <h3 class="text-title mb-4">Asesor / Mentor</h3>
+            <h2 class="text-title mb-4">Asesor / Mentor</h2>
             <div id="advisor-container">
               ${skeletonLineas(2)}
             </div>
@@ -240,7 +240,7 @@ export class MiProyectoPage {
         </div>
 
         <div class="card card--md">
-          <h3 class="text-title mb-4">Historial de Cambios</h3>
+          <h2 class="text-title mb-4">Historial de Cambios</h2>
           <div id="history-container">
             ${skeletonLineas(2)}
           </div>
@@ -291,7 +291,7 @@ export class MiProyectoPage {
     return `
       <hr class="divider">
       <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-        <h3 class="text-title" style="margin: 0;">Documentación Principal</h3>
+        <h2 class="text-title" style="margin: 0;">Documentación Principal</h2>
         ${viewLink}
       </div>
       ${dropzone}

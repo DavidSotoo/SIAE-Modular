@@ -42,14 +42,14 @@ export class MentorDashboardPage {
   private buildLayout() {
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Panel de Asesor</h2>
+        <h1>Panel de Asesor</h1>
         <p>Revisa solicitudes de asesoría y da seguimiento a los protocolos de tus proyectos.</p>
       </div>
 
-      <h3 class="text-title mb-4">Solicitudes de Asesoría</h3>
+      <h2 class="text-title mb-4">Solicitudes de Asesoría</h2>
       <div id="requests-container" class="cards-grid mb-8"></div>
 
-      <h3 class="text-title mb-4">Mis Proyectos Asesorados</h3>
+      <h2 class="text-title mb-4">Mis Proyectos Asesorados</h2>
       <div id="projects-container"></div>
     `;
 

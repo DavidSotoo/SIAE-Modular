@@ -13,6 +13,7 @@ import {
   FOTO_ROTA,
   TITULO_PROYECTO,
   USUARIOS,
+  VITRINA_E2E,
   type ClaveUsuario,
 } from './entorno.js';
 
@@ -85,7 +86,97 @@ async function sembrarVitrina(db: pg.Client, idAdmin: number): Promise<void> {
   await foto(retiro, 2, 'Participantes del taller trabajando en equipo');
 }
 
+/**
+ * Fichas de la vitrina con prefijo E2E- o de proyectos E2E, con sus fotos y
+ * auditoria (consentimientos, tecnologias, agenda y firmas se van en cascada).
+ * Va antes que los proyectos: la FK de la ficha al proyecto no tiene cascada.
+ */
+async function limpiarFichas(db: pg.Client): Promise<void> {
+  const fichas = `SELECT id_ficha FROM vitrina_fichas
+    WHERE nombre LIKE 'E2E-%'
+       OR id_proyecto IN (
+            SELECT id_proyecto FROM projects WHERE titulo LIKE 'E2E-%'
+            UNION
+            SELECT id_proyecto FROM project_members WHERE codigo_alumno LIKE '98%'
+          )`;
+  await db.query(`
+    DELETE FROM vitrina_auditoria
+    WHERE (entidad = 'ficha' AND id_entidad IN (${fichas}))
+       OR (entidad = 'media' AND id_entidad IN (SELECT id_media FROM media WHERE id_ficha IN (${fichas})))`);
+  await db.query(`DELETE FROM media WHERE id_ficha IN (${fichas})`);
+  await db.query(`DELETE FROM vitrina_fichas WHERE id_ficha IN (${fichas})`);
+}
+
+/**
+ * Equipo de la vitrina con proyecto Registrado, y un historico publicado (sin
+ * nombres) con una foto, agendado en el evento pasado. El area y la
+ * tecnologia son valores del catalogo: se crean si faltan (en CI la base solo
+ * tiene las migraciones) y nunca se borran.
+ */
+async function sembrarFichas(db: pg.Client, sesiones: Record<ClaveUsuario, Sesion>): Promise<void> {
+  const p = await db.query<{ id_proyecto: number }>(
+    `INSERT INTO projects (titulo, descripcion, estado_actual, id_mentor)
+     VALUES ($1, 'Préstamo de equipo de laboratorio con código QR.', 'registrado', $2)
+     RETURNING id_proyecto`,
+    [VITRINA_E2E.proyecto.titulo, sesiones.mentor.user.id],
+  );
+  const idProyecto = p.rows[0].id_proyecto;
+  await db.query(
+    `INSERT INTO project_members (id_proyecto, codigo_alumno, es_lider) VALUES ($1, $2, true), ($1, $3, false)`,
+    [idProyecto, USUARIOS.alumnaVitrina.codigo, USUARIOS.companeroVitrina.codigo],
+  );
+  await db.query(`INSERT INTO folios (codigo_folio, id_proyecto) VALUES ($1, $2)`, [
+    VITRINA_E2E.proyecto.folio,
+    idProyecto,
+  ]);
+
+  await db.query(
+    `INSERT INTO areas_interes (nombre) VALUES ('Desarrollo Tecnológico') ON CONFLICT (nombre) DO NOTHING`,
+  );
+  await db.query(
+    `INSERT INTO skills (nombre, tipo) VALUES ('TypeScript', 'hard') ON CONFLICT (nombre) DO NOTHING`,
+  );
+
+  const h = await db.query<{ id_ficha: number }>(
+    `INSERT INTO vitrina_fichas
+       (es_historico, slug, nombre, resumen, problema, solucion, id_area, ciclo,
+        integrantes_texto, mentor_texto, historico_con_nombres, estado_publicacion,
+        aprobada_por, publicada_en, destacado, motivo_destacado)
+     VALUES (true, $1, $2, 'Brazo robótico que separa residuos reciclables.',
+             'La basura del campus se mezclaba sin separar.',
+             'Visión por computadora para clasificar en tres contenedores.',
+             (SELECT id_area FROM areas_interes WHERE nombre = 'Desarrollo Tecnológico'),
+             '2019B', $3, 'Mentora Oculta', false, 'publicada', $4, now(), true,
+             'Primer lugar de la feria 2019B')
+     RETURNING id_ficha`,
+    [
+      VITRINA_E2E.historico.slug,
+      VITRINA_E2E.historico.nombre,
+      VITRINA_E2E.historico.integrantes,
+      sesiones.admin.user.id,
+    ],
+  );
+  const idHistorico = h.rows[0].id_ficha;
+  await db.query(
+    `INSERT INTO vitrina_ficha_tecnologias (id_ficha, id_skill)
+     SELECT $1, id_skill FROM skills WHERE nombre = 'TypeScript'`,
+    [idHistorico],
+  );
+  await db.query(
+    `INSERT INTO media (url, tipo, ancho, alto, texto_alt, credito, id_ficha, estado, subido_por)
+     VALUES ('/vitrina-muestra/feria-3.svg', 'foto', 1400, 1050, 'Prototipo del brazo clasificador',
+             'Coordinación E2E', $1, 'aprobada', $2)`,
+    [idHistorico, sesiones.admin.user.id],
+  );
+  await db.query(
+    `INSERT INTO evento_proyectos (id_evento, id_ficha, sala)
+     SELECT id_evento, $1, 'Sala E2E' FROM eventos WHERE slug = $2`,
+    [idHistorico, EVENTOS_E2E.pasado.slug],
+  );
+}
+
 async function limpiar(db: pg.Client): Promise<void> {
+  await limpiarFichas(db);
   await limpiarVitrina(db);
   // folios referencia projects sin ON DELETE CASCADE, y project_members
   // referencia users: primero folios, luego proyectos, al final usuarios.
@@ -151,6 +242,7 @@ export default async function globalSetup(): Promise<void> {
     );
 
     await sembrarVitrina(db, sesiones.admin.user.id);
+    await sembrarFichas(db, sesiones);
 
     writeFileSync(ARCHIVO_SESIONES, JSON.stringify(sesiones, null, 2));
   } finally {

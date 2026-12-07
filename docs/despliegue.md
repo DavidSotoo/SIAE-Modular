@@ -291,6 +291,49 @@ docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/m
 docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/seeds/002_vitrina_eventos.sql
 ```
 
+## 6 bis. Vitrina de proyectos (migración 010)
+
+Fichas públicas de proyectos, consentimiento del equipo, agenda de eventos y
+buscador sin acentos. **No trae variables de entorno nuevas** y reutiliza
+Cloudinary tal como quedó en la sección 6.
+
+**1) Verificar `unaccent` en la branch de Neon** (antes de migrar):
+
+```bash
+psql "$DATABASE_URL" -c "SELECT name, default_version FROM pg_available_extensions WHERE name = 'unaccent';"
+```
+
+Debe devolver una fila (Neon la ofrece en la versión 1.1). La migración hace
+`CREATE EXTENSION IF NOT EXISTS unaccent`, y el envoltorio
+`vitrina_unaccent()` califica el esquema y el diccionario
+(`public.unaccent('public.unaccent'::regdictionary, …)`), así que no depende del
+`search_path`.
+
+**2) Respaldo y migración** (igual que en la sección 7: primero la branch de
+respaldo en Neon). Aplicar con `psql -f` **sin** `--single-transaction`: el
+`ALTER TYPE … ADD VALUE 'ficha'` va antes del `BEGIN` del archivo a propósito.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/010_vitrina_fichas.sql
+```
+
+**3) Verificación posterior**
+
+```bash
+psql "$DATABASE_URL" -c "SELECT enum_range(NULL::entidad_auditoria);"   # {evento,media,ficha}
+psql "$DATABASE_URL" -c "SELECT to_tsvector('spanish', vitrina_unaccent('Gestión')) @@ websearch_to_tsquery('spanish', vitrina_unaccent('gestion'));"   # t
+curl -s https://<backend>/api/public/fichas            # {"fichas":[],"pagina":1,...}
+curl -s https://<backend>/api/public/destacados        # []
+```
+
+**Revertir:** `database/rollbacks/010_vitrina_fichas_down.sql`. **No borra
+datos por su cuenta**: si ya hay fichas, fotos de fichas o auditoría de fichas,
+aborta con un mensaje y hay que limpiarlas antes a mano (las fotos también en
+Cloudinary, carpeta `vitrina/fichas/`). No borra la extensión `unaccent`.
+
+En local, después de la 010: `database/seeds/003_vitrina_fichas.sql` siembra
+cuatro fichas `TEST-` (una histórica publicada sin nombres).
+
 ## 7. Orden obligatorio de despliegue (todo PR)
 
 **Por qué:** el merge a `main` publica **solo** en producción, backend y

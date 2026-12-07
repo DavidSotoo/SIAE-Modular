@@ -35,7 +35,7 @@ export class BuscarAsesorPage {
   private buildLayout() {
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Buscar Asesor</h2>
+        <h1>Buscar Asesor</h1>
         <p>Explora asesores disponibles y solicita su tutoría para tu proyecto.</p>
       </div>
       <form id="search-form" class="filters-bar">

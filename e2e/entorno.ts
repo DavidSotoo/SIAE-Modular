@@ -29,6 +29,9 @@ export const USUARIOS = {
   // la vista y otro para completar el perfil, asi el orden no importa.
   onboardingAuditoria: { codigo: null, nombre: 'E2E-Onboarding Auditoria', rol: 'alumno' },
   onboardingFlujo: { codigo: null, nombre: 'E2E-Onboarding Flujo', rol: 'alumno' },
+  // Equipo de la vitrina (Fase 2): proyecto Registrado con E2E-Mario Mentor.
+  alumnaVitrina: { codigo: '980000003', nombre: 'E2E-Vera Vitrina', rol: 'alumno' },
+  companeroVitrina: { codigo: '980000004', nombre: 'E2E-Carlos Compañero', rol: 'alumno' },
 } as const;
 
 export type ClaveUsuario = keyof typeof USUARIOS;
@@ -49,6 +52,22 @@ export const EVENTOS_E2E = {
   pasado: { slug: 'e2e-feria-pasada', titulo: 'E2E-Feria pasada' },
   proximo: { slug: 'e2e-demo-day-proximo', titulo: 'E2E-Demo day próximo' },
   retiro: { slug: 'e2e-galeria-para-retiro', titulo: 'E2E-Galería para retiro' },
+} as const;
+
+/** Vitrina de proyectos (Fase 2). */
+export const VITRINA_E2E = {
+  proyecto: { titulo: 'E2E-Proyecto vitrina', folio: 'E2E-V001' },
+  /** Histórico publicado (sin nombres), con foto y en la agenda del evento pasado. */
+  historico: {
+    slug: 'e2e-robot-clasificador-historico',
+    nombre: 'E2E-Robot clasificador histórico',
+    integrantes: 'Persona Oculta Uno',
+  },
+  /** La ficha que el equipo crea y publica durante la prueba. */
+  ficha: {
+    nombre: 'E2E-Gestión de préstamos del laboratorio',
+    slug: 'e2e-gestion-de-prestamos-del-laboratorio',
+  },
 } as const;
 
 /** Motivo de retiro sembrado con HTML, para comprobar que se escapa. */

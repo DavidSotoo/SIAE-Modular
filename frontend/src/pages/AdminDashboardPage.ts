@@ -58,7 +58,7 @@ export class AdminDashboardPage {
 
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Panel Administrativo</h2>
+        <h1>Panel Administrativo</h1>
         <p>Consulta todos los proyectos y folios del sistema, y expórtalos para reportes.</p>
       </div>
 

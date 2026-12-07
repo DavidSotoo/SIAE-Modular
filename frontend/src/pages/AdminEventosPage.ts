@@ -1,11 +1,13 @@
 // #/admin/eventos — la coordinacion crea, edita, publica y archiva eventos,
-// y sube sus fotos (directo al almacenamiento, con barra de progreso y texto
-// alternativo obligatorio por foto).
+// sube sus fotos (directo al almacenamiento, con barra de progreso y texto
+// alternativo obligatorio por foto) y arma su agenda de proyectos (Fase 2).
 import {
   actualizarEvento,
   archivarEvento,
+  asignarAgenda,
   crearEvento,
   listarEventosAdmin,
+  listarFichasAdmin,
   moderarFoto,
   obtenerEventoAdmin,
   publicarEvento,
@@ -16,6 +18,7 @@ import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTabla, skeletonTarjetas } from '../components/Skeleton.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
+import { fijarTitulo } from '../components/PublicHeader.js';
 import {
   ETIQUETA_ZONA,
   aDatetimeLocal,
@@ -29,10 +32,12 @@ import {
   ETIQUETAS_ESTADO_MEDIA,
   ETIQUETAS_TIPO_EVENTO,
   type DetalleEventoAdmin,
+  type EntradaAgenda,
   type EntradaEvento,
   type EstadoEvento,
   type EstadoMedia,
   type EventoAdmin,
+  type FichaCoordinacion,
   type TipoEvento,
 } from '../types/vitrina.js';
 
@@ -92,10 +97,11 @@ export class AdminEventosPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
+    fijarTitulo('Eventos');
     this.container.innerHTML = `
       <div class="section-header section-header--con-accion">
         <div>
-          <h2>Eventos</h2>
+          <h1>Eventos</h1>
           <p>Eventos públicos de la vitrina: presentaciones finales, ferias y demo days.</p>
         </div>
         <button type="button" class="btn btn--primary" id="btn-nuevo-evento">
@@ -145,8 +151,9 @@ export class AdminEventosPage {
     }
 
     cont.innerHTML = `
-      <div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de eventos">
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-eventos">
         <table class="table">
+          <caption id="caption-eventos" class="sr-only">Eventos de la vitrina, del más reciente al más antiguo</caption>
           <thead>
             <tr>
               <th scope="col">Evento</th>
@@ -171,6 +178,7 @@ export class AdminEventosPage {
         const accion = btn.dataset.accion;
         if (accion === 'editar') this.abrirFormulario(ev);
         else if (accion === 'fotos') void this.abrirFotos(id);
+        else if (accion === 'agenda') void this.abrirAgenda(ev);
         else if (accion === 'publicar') void this.publicar(ev, btn);
         else if (accion === 'archivar') this.confirmarArchivo(ev);
       });
@@ -200,6 +208,7 @@ export class AdminEventosPage {
         <td class="tabla-acciones">
           ${archivado ? '' : boton('editar', 'Editar', 'edit')}
           ${archivado ? '' : boton('fotos', 'Fotos', 'photo_library')}
+          ${archivado ? '' : boton('agenda', 'Agenda', 'view_agenda')}
           ${e.estado === 'borrador' ? boton('publicar', 'Publicar', 'public', 'btn--secondary') : ''}
           ${archivado ? '' : boton('archivar', 'Archivar', 'archive')}
         </td>
@@ -443,7 +452,7 @@ export class AdminEventosPage {
 
     panel.innerHTML = `
       <div class="panel-fotos__cabecera">
-        <h3 id="titulo-panel-fotos" tabindex="-1">Fotos de “${escapeHtml(evento.titulo)}”</h3>
+        <h2 id="titulo-panel-fotos" tabindex="-1">Fotos de “${escapeHtml(evento.titulo)}”</h2>
         <button type="button" class="btn btn--icon" data-cerrar-panel aria-label="Cerrar panel de fotos">
           <span class="material-symbols-outlined" aria-hidden="true">close</span>
         </button>
@@ -464,7 +473,7 @@ export class AdminEventosPage {
         <button type="button" class="btn btn--primary" id="btn-subir" hidden>Subir fotos</button>
       </div>
 
-      <h4 class="panel-fotos__subtitulo">Galería</h4>
+      <h3 class="panel-fotos__subtitulo">Galería</h3>
       ${
         visibles.length === 0
           ? '<p class="text-muted">Este evento todavía no tiene fotos.</p>'
@@ -681,6 +690,105 @@ export class AdminEventosPage {
     this.cola.filter((f) => f.estado === 'subida').forEach((f) => URL.revokeObjectURL(f.vista));
     this.cola = this.cola.filter((f) => f.estado !== 'subida');
     await Promise.all([this.abrirFotos(idEvento), this.cargarTabla()]);
+  }
+
+  // ─── Agenda de proyectos ─────────────────────────────────────────────────
+
+  /**
+   * Qué proyectos se presentan en el evento, a qué hora y en qué sala. Solo
+   * se pueden agendar fichas publicadas; si una deja de estarlo, sale sola de
+   * la agenda pública.
+   */
+  private async abrirAgenda(ev: EventoAdmin): Promise<void> {
+    let detalle: DetalleEventoAdmin;
+    let fichas: FichaCoordinacion[];
+    try {
+      [detalle, fichas] = await Promise.all([
+        obtenerEventoAdmin(ev.id_evento),
+        listarFichasAdmin(),
+      ]);
+    } catch (err) {
+      showToast(mensajeDeError(err), { type: 'error' });
+      return;
+    }
+    const actual = new Map(detalle.agenda.map((a) => [a.id_ficha, a]));
+    const publicadas = fichas.filter((f) => f.estado_publicacion === 'publicada');
+    const filas = publicadas
+      .map((f) => {
+        const a = actual.get(f.id_ficha);
+        const id = f.id_ficha;
+        return `
+          <tr data-ficha="${id}">
+            <td><input type="checkbox" id="ag-${id}" ${a ? 'checked' : ''} /></td>
+            <th scope="row"><label for="ag-${id}">${escapeHtml(f.nombre)}</label></th>
+            <td><label class="sr-only" for="ag-hora-${id}">Horario de ${escapeHtml(f.nombre)} (${ETIQUETA_ZONA})</label>
+                <input type="datetime-local" class="form-control" id="ag-hora-${id}"
+                       value="${a?.horario ? aDatetimeLocal(a.horario) : ''}" /></td>
+            <td><label class="sr-only" for="ag-sala-${id}">Sala de ${escapeHtml(f.nombre)}</label>
+                <input class="form-control" id="ag-sala-${id}" maxlength="100" value="${escapeHtml(a?.sala ?? '')}" /></td>
+          </tr>`;
+      })
+      .join('');
+    const fuera = detalle.agenda.filter((a) => a.estado_publicacion !== 'publicada');
+
+    const modal = new Modal({
+      id: 'modal-agenda',
+      title: `Agenda de “${escapeHtml(ev.titulo)}”`,
+      confirmLabel: 'Guardar agenda',
+      contentHtml:
+        publicadas.length === 0
+          ? '<p>Todavía no hay fichas publicadas para agendar.</p>'
+          : `
+        <p class="form-hint">Solo aparecen fichas publicadas. Horario en ${ETIQUETA_ZONA}; horario y sala son opcionales.</p>
+        ${
+          fuera.length > 0
+            ? `<p class="text-error">Dejaron de estar publicadas y no se muestran: ${fuera.map((a) => escapeHtml(a.nombre)).join(', ')}. Al guardar salen de la agenda.</p>`
+            : ''
+        }
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-agenda">
+          <table class="table">
+            <caption id="caption-agenda" class="sr-only">Proyectos que se pueden agendar</caption>
+            <thead><tr>
+              <th scope="col"><span class="sr-only">Incluir</span></th>
+              <th scope="col">Proyecto</th>
+              <th scope="col">Horario</th>
+              <th scope="col">Sala</th>
+            </tr></thead>
+            <tbody>${filas}</tbody>
+          </table>
+        </div>`,
+      onConfirm: async (m) => {
+        const proyectos: EntradaAgenda[] = [];
+        m.bodyEl.querySelectorAll<HTMLTableRowElement>('tr[data-ficha]').forEach((tr) => {
+          const id = Number(tr.dataset.ficha);
+          if (!(tr.querySelector(`#ag-${id}`) as HTMLInputElement).checked) return;
+          const hora = (tr.querySelector(`#ag-hora-${id}`) as HTMLInputElement).value;
+          const sala = (tr.querySelector(`#ag-sala-${id}`) as HTMLInputElement).value.trim();
+          proyectos.push({
+            id_ficha: id,
+            horario: hora ? desdeDatetimeLocal(hora) : null,
+            sala: sala || null,
+          });
+        });
+        m.setLoading(true);
+        try {
+          await asignarAgenda(ev.id_evento, proyectos);
+          m.close();
+          m.destroy();
+          showToast(
+            proyectos.length === 1
+              ? 'Agenda guardada: 1 proyecto.'
+              : `Agenda guardada: ${proyectos.length} proyectos.`,
+            { type: 'success' },
+          );
+        } catch (err) {
+          m.setLoading(false);
+          showToast(mensajeDeError(err), { type: 'error' });
+        }
+      },
+    });
+    if (publicadas.length === 0) modal.confirmBtn.disabled = true;
+    modal.open();
   }
 
   private async usarComoPortada(idMedia: number): Promise<void> {

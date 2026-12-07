@@ -1,6 +1,6 @@
 // Auditoria automatica con axe de cada vista, en tema claro y oscuro. Protege
 // lo logrado en la Fase 2 (0 violaciones en todas las vistas).
-import { EVENTOS_E2E, type ClaveUsuario } from './entorno.js';
+import { EVENTOS_E2E, VITRINA_E2E, type ClaveUsuario } from './entorno.js';
 import { test, expect, esperarCarga } from './fixtures.js';
 
 const VISTAS: { nombre: string; ruta: string; usuario: ClaveUsuario }[] = [
@@ -13,12 +13,20 @@ const VISTAS: { nombre: string; ruta: string; usuario: ClaveUsuario }[] = [
   { nombre: 'Completar perfil', ruta: '/#/completar-perfil', usuario: 'onboardingAuditoria' },
   { nombre: 'Eventos (coordinación)', ruta: '/#/admin/eventos', usuario: 'admin' },
   { nombre: 'Moderación de fotos', ruta: '/#/admin/moderacion', usuario: 'admin' },
+  { nombre: 'Mi vitrina (alumno)', ruta: '/#/mi-vitrina', usuario: 'alumnaVitrina' },
+  { nombre: 'Revisiones de vitrina (mentor)', ruta: '/#/revisiones-vitrina', usuario: 'mentor' },
+  { nombre: 'Fichas de la vitrina (coordinación)', ruta: '/#/admin/fichas', usuario: 'admin' },
 ];
 
 // Paginas publicas: se auditan sin sesion, como las ve un visitante.
 const VISTAS_PUBLICAS: { nombre: string; ruta: string }[] = [
   { nombre: 'Eventos (público)', ruta: '/eventos' },
   { nombre: 'Detalle de evento (público)', ruta: `/eventos/${EVENTOS_E2E.pasado.slug}` },
+  { nombre: 'Vitrina de proyectos (público)', ruta: '/vitrina' },
+  {
+    nombre: 'Ficha de proyecto (público)',
+    ruta: `/vitrina/proyectos/${VITRINA_E2E.historico.slug}`,
+  },
 ];
 
 for (const tema of ['light', 'dark'] as const) {

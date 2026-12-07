@@ -11,6 +11,11 @@ import { AdminEventosPage } from './pages/AdminEventosPage.js';
 import { AdminModeracionPage } from './pages/AdminModeracionPage.js';
 import { EventosPublicPage } from './pages/EventosPublicPage.js';
 import { EventoDetallePage } from './pages/EventoDetallePage.js';
+import { VitrinaPage } from './pages/VitrinaPage.js';
+import { FichaPublicaPage } from './pages/FichaPublicaPage.js';
+import { MiVitrinaPage } from './pages/MiVitrinaPage.js';
+import { RevisionesVitrinaPage } from './pages/RevisionesVitrinaPage.js';
+import { AdminFichasPage } from './pages/AdminFichasPage.js';
 import { renderPublicHeader } from './components/PublicHeader.js';
 import { renderErrorState } from './pages/ErrorStatePage.js';
 import { instalarRespaldoDeImagenes } from './utils/respaldoImagenes.js';
@@ -33,18 +38,28 @@ function getStoredUser(): { rol?: Rol; codigo_cucei?: string | null } | null {
 }
 
 // ─── Paginas publicas ────────────────────────────────────────────────────
-// /eventos y /eventos/:slug usan rutas SIN hash para que se puedan indexar y
-// compartir. Se ven sin sesion y sin menu lateral. Vercel ya reescribe toda
-// ruta a index.html (frontend/vercel.json), asi que el hash de las paginas
-// internas sigue funcionando igual.
-const RUTA_PUBLICA = /^\/eventos(?:\/([a-z0-9-]+))?\/?$/;
+// /vitrina, /vitrina/proyectos/:slug, /eventos y /eventos/:slug usan rutas SIN
+// hash para que se puedan indexar y compartir. Se ven sin sesion y sin menu
+// lateral. Vercel ya reescribe toda ruta a index.html (frontend/vercel.json),
+// asi que el hash de las paginas internas sigue funcionando igual.
+const RUTA_EVENTOS = /^\/eventos(?:\/([a-z0-9-]+))?\/?$/;
+const RUTA_VITRINA = /^\/vitrina(?:\/proyectos\/([a-z0-9-]+))?\/?$/;
 
-function rutaPublica(): { slug: string | null } | null {
-  const m = window.location.pathname.match(RUTA_PUBLICA);
-  return m ? { slug: m[1] ?? null } : null;
+interface RutaPublica {
+  seccion: 'eventos' | 'vitrina';
+  slug: string | null;
 }
 
-function renderRutaPublica(ruta: { slug: string | null }): void {
+function rutaPublica(): RutaPublica | null {
+  const ruta = window.location.pathname;
+  const ev = ruta.match(RUTA_EVENTOS);
+  if (ev) return { seccion: 'eventos', slug: ev[1] ?? null };
+  const vi = ruta.match(RUTA_VITRINA);
+  if (vi) return { seccion: 'vitrina', slug: vi[1] ?? null };
+  return null;
+}
+
+function renderRutaPublica(ruta: RutaPublica): void {
   const sidebarContainer = document.getElementById('sidebar-container')!;
   const topbarContainer = document.getElementById('topbar-container')!;
   const mainContent = document.getElementById('main-content')!;
@@ -52,11 +67,22 @@ function renderRutaPublica(ruta: { slug: string | null }): void {
   sidebarContainer.classList.add('hidden');
   sidebarContainer.innerHTML = '';
   topbarContainer.classList.remove('hidden');
-  renderPublicHeader(topbarContainer, Boolean(localStorage.getItem('siae_token')));
+  renderPublicHeader(topbarContainer, Boolean(localStorage.getItem('siae_token')), ruta.seccion);
+  cancelarPeticionesDeRuta();
   mainContent.innerHTML = '';
-  if (ruta.slug) void new EventoDetallePage(mainContent, ruta.slug).render();
+  if (ruta.seccion === 'vitrina') {
+    if (ruta.slug) void new FichaPublicaPage(mainContent, ruta.slug).render();
+    else new VitrinaPage(mainContent).render();
+  } else if (ruta.slug) void new EventoDetallePage(mainContent, ruta.slug).render();
   else new EventosPublicPage(mainContent).render();
 }
+
+// El buscador de la vitrina guarda sus filtros en la URL con pushState: al
+// ir atras o adelante se vuelve a pintar con los filtros de esa entrada.
+window.addEventListener('popstate', () => {
+  const ruta = rutaPublica();
+  if (ruta) renderRutaPublica(ruta);
+});
 
 /**
  * Cada ruta se pinta en un contenedor nuevo y el de la ruta anterior se quita
@@ -176,6 +202,8 @@ function handleRoute() {
 }
 
 function renderVista(path: string, vista: HTMLElement): void {
+  // Titulo por defecto; las vistas que lo necesitan lo precisan al pintarse.
+  document.title = 'SIAE CUCEI';
   if (path === '/perfil') new PerfilPage(vista).render();
   else if (path === '/equipo') new BuscarEquipoPage(vista).render();
   else if (path === '/proyecto') new MiProyectoPage(vista).render();
@@ -184,6 +212,9 @@ function renderVista(path: string, vista: HTMLElement): void {
   else if (path === '/admin') new AdminDashboardPage(vista).render();
   else if (path === '/admin/eventos') new AdminEventosPage(vista).render();
   else if (path === '/admin/moderacion') new AdminModeracionPage(vista).render();
+  else if (path === '/admin/fichas') new AdminFichasPage(vista).render();
+  else if (path === '/mi-vitrina') new MiVitrinaPage(vista).render();
+  else if (path === '/revisiones-vitrina') new RevisionesVitrinaPage(vista).render();
   else renderErrorState(vista, 'not-found');
 }
 

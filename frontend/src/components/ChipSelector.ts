@@ -322,7 +322,7 @@ export class ChipSelector {
   mountHeader(headerEl: HTMLElement, title: string): void {
     headerEl.className = 'cs-header';
     headerEl.innerHTML =
-      `<h3 class="text-title">${title}</h3>` +
+      `<h2 class="text-title">${title}</h2>` +
       `<div class="cs-search-wrap">` +
       `<label class="hidden" style="position:absolute;width:1px;height:1px;overflow:hidden" for="cs-search-${title}">Buscar ${title}</label>` +
       `<span class="material-symbols-outlined" aria-hidden="true">search</span>` +
