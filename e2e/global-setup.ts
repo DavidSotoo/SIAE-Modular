@@ -16,6 +16,7 @@ import {
   VITRINA_E2E,
   type ClaveUsuario,
 } from './entorno.js';
+import { borrarHistorialDePrueba } from '../backend/tests/limpiezaHistorial.js';
 
 export interface Sesion {
   token: string;
@@ -88,7 +89,8 @@ async function sembrarVitrina(db: pg.Client, idAdmin: number): Promise<void> {
 
 /**
  * Fichas de la vitrina con prefijo E2E- o de proyectos E2E, con sus fotos y
- * auditoria (consentimientos, tecnologias, agenda y firmas se van en cascada).
+ * auditoria y su historial de consentimientos (consentimientos, tecnologias,
+ * agenda y firmas se van en cascada).
  * Va antes que los proyectos: la FK de la ficha al proyecto no tiene cascada.
  */
 async function limpiarFichas(db: pg.Client): Promise<void> {
@@ -99,6 +101,14 @@ async function limpiarFichas(db: pg.Client): Promise<void> {
             UNION
             SELECT id_proyecto FROM project_members WHERE codigo_alumno LIKE '98%'
           )`;
+  // Historial solo de insercion: el helper apaga el trigger en una transaccion
+  // y se niega a correr contra Neon o con NODE_ENV=production.
+  await borrarHistorialDePrueba(db, {
+    databaseUrl: E2E.databaseUrl,
+    prefijoCodigo: '98',
+    prefijoNombre: 'E2E-',
+    fichas,
+  });
   await db.query(`
     DELETE FROM vitrina_auditoria
     WHERE (entidad = 'ficha' AND id_entidad IN (${fichas}))

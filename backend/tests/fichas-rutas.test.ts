@@ -186,6 +186,7 @@ describe('RBAC de fichas', () => {
     ['get', '/api/admin/fichas'],
     ['post', '/api/admin/fichas'],
     ['patch', '/api/admin/fichas/1'],
+    ['get', '/api/admin/fichas/1/consentimientos'],
     ['put', '/api/admin/eventos/1/proyectos'],
   ];
 
@@ -215,6 +216,83 @@ describe('RBAC de fichas', () => {
       expect(res.status).toBe(401);
     },
   );
+});
+
+describe('Historial de consentimientos (coordinación)', () => {
+  it('la coordinación lo ve en orden, con nombre, acción, versión y fecha; sin correos', async () => {
+    const res = await request(app)
+      .get(`/api/admin/fichas/${idFichaEquipo}/consentimientos`)
+      .set(...bearer(admin));
+    expect(res.status).toBe(200);
+    expect(res.body.map((e: { nombre: string; accion: string }) => [e.nombre, e.accion])).toEqual([
+      ['TEST-Alumno A1', 'otorgado'],
+      ['TEST-Alumno A2', 'otorgado'],
+    ]);
+    for (const e of res.body) {
+      expect(Object.keys(e).sort()).toEqual([
+        'accion',
+        'creado_en',
+        'id',
+        'nombre',
+        'version_texto',
+      ]);
+    }
+    const fechas = res.body.map((e: { creado_en: string }) => Date.parse(e.creado_en));
+    expect(fechas).toEqual([...fechas].sort((a, b) => a - b));
+    const texto = JSON.stringify(res.body);
+    expect(texto).not.toMatch(/@/);
+    expect(texto).not.toMatch(/"99\d{7}"/);
+  });
+
+  it('404 si la ficha no existe y 400 si el id no es válido', async () => {
+    const no = await request(app)
+      .get('/api/admin/fichas/999999999/consentimientos')
+      .set(...bearer(admin));
+    expect(no.status).toBe(404);
+    const mal = await request(app)
+      .get('/api/admin/fichas/abc/consentimientos')
+      .set(...bearer(admin));
+    expect(mal.status).toBe(400);
+  });
+
+  it('alumno y mentor del equipo reciben 403', async () => {
+    for (const t of [alumno1, alumno2, mentor]) {
+      const res = await request(app)
+        .get(`/api/admin/fichas/${idFichaEquipo}/consentimientos`)
+        .set(...bearer(t));
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it('ni las rutas públicas ni las del alumno exponen el historial', async () => {
+    const respuestas = [
+      await request(app).get(`/api/public/fichas/${slugPublicada}`),
+      await request(app).get('/api/public/fichas').query({ q: 'rutas' }),
+      await request(app).get('/api/public/destacados'),
+      await request(app)
+        .get('/api/vitrina/mi-ficha')
+        .set(...bearer(alumno1)),
+    ];
+    for (const r of respuestas) {
+      expect(r.status).toBe(200);
+      const texto = JSON.stringify(r.body);
+      expect(texto).not.toContain('"accion"');
+      expect(texto).not.toMatch(/"(otorgado|revocado)"/);
+      expect(texto).not.toContain('consentimiento_eventos');
+    }
+    for (const ruta of [
+      `/api/public/fichas/${slugPublicada}/consentimientos`,
+      `/api/public/fichas/${idFichaEquipo}/consentimientos`,
+    ]) {
+      expect((await request(app).get(ruta)).status).toBe(404);
+    }
+    const alumno = await request(app)
+      .get('/api/vitrina/mi-ficha/consentimientos')
+      .set(...bearer(alumno1));
+    // No existe: según el router que la atrape responde 404 o 403, nunca datos.
+    expect([403, 404]).toContain(alumno.status);
+    expect(JSON.stringify(alumno.body)).not.toMatch(/"(otorgado|revocado)"/);
+  });
 });
 
 describe('Fotos: el alumno solo sube a la ficha de su equipo', () => {

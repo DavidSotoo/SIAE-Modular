@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import pool from '../src/config/db.js';
 import {
@@ -9,6 +10,7 @@ import {
   enviarMiFicha,
   fijarVersionAvisoParaPruebas,
   guardarMiFicha,
+  historialConsentimientosCoordinacion,
   listarRevisiones,
   obtenerMiFicha,
   quitarConsentimiento,
@@ -404,6 +406,207 @@ describe('Versión del aviso de consentimiento', () => {
     const otra = await obtenerMiFicha(ids[CODES.A5]);
     expect(otra.aviso.version).toBe('2027-01-v2');
     expect(otra.integrantes[0].vigente).toBe(false);
+  });
+});
+
+// ─── Historial de consentimientos (consentimiento_eventos) ─────────────────
+
+interface EventoBD {
+  id_usuario: number;
+  accion: string;
+  version_texto: string;
+}
+
+async function eventosDe(idFicha: number): Promise<EventoBD[]> {
+  const r = await pool.query<EventoBD>(
+    `SELECT id_usuario, accion::text AS accion, version_texto
+     FROM consentimiento_eventos WHERE id_ficha = $1 ORDER BY creado_en, id`,
+    [idFicha],
+  );
+  return r.rows;
+}
+
+/** Ficha en borrador del equipo A1 + A2 (sin consentimientos). */
+async function fichaEnBorrador(): Promise<number> {
+  await crearProyecto('TEST-Proyecto historial', [CODES.A1, CODES.A2], idM1);
+  const mia = await guardarMiFicha(ids[CODES.A1], await fichaCompleta());
+  return mia.ficha!.id_ficha;
+}
+
+/**
+ * Hace fallar al COMMIT cualquier cambio a consentimientos del usuario dado:
+ * un trigger de restricción DIFERIDO revisa al final de la transacción, cuando
+ * el evento del historial ya se insertó. Si el evento viviera en otra
+ * transacción, sobreviviría; en la misma, el ROLLBACK se lo lleva.
+ */
+async function conConsentimientosQueFallanAlCommit(
+  idUsuario: number,
+  fn: () => Promise<unknown>,
+): Promise<unknown> {
+  await pool.query(`
+    CREATE FUNCTION test_falla_consentimientos() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.id_usuario = ${Number(idUsuario)} THEN
+        RAISE EXCEPTION 'TEST: falla forzada al actualizar consentimientos';
+      END IF;
+      RETURN NULL;
+    END $$`);
+  await pool.query(`
+    CREATE CONSTRAINT TRIGGER test_falla_consentimientos
+    AFTER INSERT OR UPDATE ON consentimientos
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION test_falla_consentimientos()`);
+  try {
+    return await fn().then(
+      () => null,
+      (e: unknown) => e,
+    );
+  } finally {
+    await pool.query(`DROP TRIGGER test_falla_consentimientos ON consentimientos`);
+    await pool.query(`DROP FUNCTION test_falla_consentimientos()`);
+  }
+}
+
+describe('Historial de consentimientos', () => {
+  it('otorgar, revocar y otorgar dejan 3 eventos en orden y una sola fila vigente', async () => {
+    const id = await fichaEnBorrador();
+    const a1 = ids[CODES.A1];
+    await darConsentimiento(a1);
+    await quitarConsentimiento(a1);
+    await darConsentimiento(a1);
+
+    const eventos = await eventosDe(id);
+    expect(eventos).toEqual([
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v1' },
+      { id_usuario: a1, accion: 'revocado', version_texto: '2026-12-v1' },
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v1' },
+    ]);
+    const vigente = await pool.query<{ revocado_en: Date | null }>(
+      `SELECT revocado_en FROM consentimientos WHERE id_ficha = $1 AND id_usuario = $2`,
+      [id, a1],
+    );
+    expect(vigente.rows).toHaveLength(1);
+    expect(vigente.rows[0].revocado_en).toBeNull();
+  });
+
+  it('el evento de revocación guarda la versión que se revocó, no la vigente', async () => {
+    const id = await fichaEnBorrador();
+    await darConsentimiento(ids[CODES.A1]);
+    fijarVersionAvisoParaPruebas('2027-01-v2');
+    await quitarConsentimiento(ids[CODES.A1]);
+    expect((await eventosDe(id)).map((e) => [e.accion, e.version_texto])).toEqual([
+      ['otorgado', '2026-12-v1'],
+      ['revocado', '2026-12-v1'],
+    ]);
+  });
+
+  it('UPDATE, DELETE y TRUNCATE directos sobre consentimiento_eventos fallan', async () => {
+    const id = await fichaEnBorrador();
+    await darConsentimiento(ids[CODES.A1]);
+    const mensaje = /consentimiento_eventos es solo de inserción/;
+    const sentencias = [
+      `UPDATE consentimiento_eventos SET accion = 'revocado' WHERE id_ficha = ${id}`,
+      `DELETE FROM consentimiento_eventos WHERE id_ficha = ${id}`,
+      `TRUNCATE consentimiento_eventos`,
+    ];
+    // Cada intento va en su transacción con ROLLBACK: si el trigger faltara,
+    // la prueba fallaría sin borrar nada.
+    const client = await pool.connect();
+    try {
+      for (const sql of sentencias) {
+        await client.query('BEGIN');
+        await expect(client.query(sql)).rejects.toThrow(mensaje);
+        await client.query('ROLLBACK');
+      }
+    } finally {
+      client.release();
+    }
+    expect(await eventosDe(id)).toHaveLength(1);
+  });
+
+  it('si falla la actualización de consentimientos no queda evento huérfano', async () => {
+    const id = await fichaEnBorrador();
+    const a1 = ids[CODES.A1];
+    const error = await conConsentimientosQueFallanAlCommit(a1, () => darConsentimiento(a1));
+    expect(String(error)).toMatch(/falla forzada/);
+    expect(await eventosDe(id)).toEqual([]);
+    const c = await pool.query(`SELECT 1 FROM consentimientos WHERE id_ficha = $1`, [id]);
+    expect(c.rowCount).toBe(0);
+  });
+
+  it('la revocación que regresa la ficha a borrador deja el evento y la auditoría', async () => {
+    const { id } = await fichaPublicada();
+    await quitarConsentimiento(ids[CODES.A2]);
+
+    expect(await estadoDe(id)).toBe('borrador');
+    expect((await eventosDe(id)).at(-1)).toMatchObject({
+      id_usuario: ids[CODES.A2],
+      accion: 'revocado',
+    });
+    expect((await historialDe('ficha', id))[0]).toMatchObject({
+      estado_anterior: 'publicada',
+      estado_nuevo: 'borrador',
+      id_usuario_accion: ids[CODES.A2],
+    });
+  });
+
+  it('si esa revocación falla, no queda ni evento, ni auditoría, ni cambio de estado', async () => {
+    const { id } = await fichaPublicada();
+    const antes = { eventos: await eventosDe(id), auditoria: await historialDe('ficha', id) };
+    const error = await conConsentimientosQueFallanAlCommit(ids[CODES.A2], () =>
+      quitarConsentimiento(ids[CODES.A2]),
+    );
+    expect(String(error)).toMatch(/falla forzada/);
+    expect(await estadoDe(id)).toBe('publicada');
+    expect(await eventosDe(id)).toEqual(antes.eventos);
+    expect(await historialDe('ficha', id)).toEqual(antes.auditoria);
+  });
+
+  it('la coordinación ve el historial con nombres, también de quien ya no es integrante', async () => {
+    const id = await fichaEnBorrador();
+    await darConsentimiento(ids[CODES.A1]);
+    await darConsentimiento(ids[CODES.A2]);
+    await quitarConsentimiento(ids[CODES.A2]);
+    // A2 deja el equipo: su historia se queda.
+    await pool.query(`DELETE FROM project_members WHERE codigo_alumno = $1`, [CODES.A2]);
+
+    const historial = await historialConsentimientosCoordinacion(id);
+    expect(historial.map((h) => [h.nombre, h.accion])).toEqual([
+      ['TEST-Alumno A1', 'otorgado'],
+      ['TEST-Alumno A2', 'otorgado'],
+      ['TEST-Alumno A2', 'revocado'],
+    ]);
+    for (const h of historial) {
+      expect(Object.keys(h).sort()).toEqual(
+        ['accion', 'creado_en', 'id', 'nombre', 'version_texto'].sort(),
+      );
+    }
+    await expect(historialConsentimientosCoordinacion(999999999)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+
+  it('la reversa de la 010 aborta si hay eventos en el historial', async () => {
+    const id = await fichaEnBorrador();
+    await darConsentimiento(ids[CODES.A1]);
+    expect(await eventosDe(id)).toHaveLength(1);
+
+    // Solo se corre el bloque de comprobaciones de la reversa (el DO del
+    // principio), dentro de una transacción que se deshace: nunca los DROP.
+    const reversa = readFileSync(
+      new URL('../../database/rollbacks/010_vitrina_fichas_down.sql', import.meta.url),
+      'utf8',
+    );
+    const guardia = /DO \$\$[\s\S]*?\n\$\$;/.exec(reversa)?.[0];
+    expect(guardia).toContain('consentimiento_eventos');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await expect(client.query(guardia!)).rejects.toThrow(/Hay filas en consentimiento_eventos/);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
   });
 });
 

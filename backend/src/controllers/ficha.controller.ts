@@ -7,6 +7,7 @@ import {
   darConsentimiento,
   enviarMiFicha,
   guardarMiFicha,
+  historialConsentimientosCoordinacion,
   listarFichasCoordinacion,
   listarRevisiones,
   obtenerFichaCoordinacion,
@@ -108,6 +109,10 @@ export const listarAdminHandler = manejar(async (_req, res) => {
 
 export const obtenerAdminHandler = manejar(async (req, res) => {
   res.json(await obtenerFichaCoordinacion(Number(req.params.id)));
+});
+
+export const historialConsentimientosHandler = manejar(async (req, res) => {
+  res.json(await historialConsentimientosCoordinacion(Number(req.params.id)));
 });
 
 export const crearHistoricoHandler = manejar(async (req, res) => {

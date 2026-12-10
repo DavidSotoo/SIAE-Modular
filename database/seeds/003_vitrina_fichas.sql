@@ -166,13 +166,20 @@ JOIN (VALUES
 JOIN skills s ON s.nombre = t.skill;
 
 -- Consentimiento vigente de todos los integrantes (versión actual del aviso,
--- AVISO_CONSENTIMIENTO.version en backend/src/services/ficha.service.ts).
-INSERT INTO consentimientos (id_usuario, id_ficha, version_texto)
-SELECT u.id, f.id_ficha, '2026-12-v1'
-FROM semilla_fichas sf
-JOIN vitrina_fichas f ON f.id_ficha = sf.id_ficha AND NOT f.es_historico
-JOIN project_members pm ON pm.id_proyecto = f.id_proyecto
-JOIN users u ON u.codigo_cucei = pm.codigo_alumno;
+-- AVISO_CONSENTIMIENTO.version en backend/src/services/ficha.service.ts),
+-- cada uno con su evento 'otorgado' en el historial, igual que en la app.
+-- semilla_fichas está vacía si la semilla ya existía: no inserta nada.
+WITH otorgados AS (
+  INSERT INTO consentimientos (id_usuario, id_ficha, version_texto)
+  SELECT u.id, f.id_ficha, '2026-12-v1'
+  FROM semilla_fichas sf
+  JOIN vitrina_fichas f ON f.id_ficha = sf.id_ficha AND NOT f.es_historico
+  JOIN project_members pm ON pm.id_proyecto = f.id_proyecto
+  JOIN users u ON u.codigo_cucei = pm.codigo_alumno
+  RETURNING id_usuario, id_ficha, version_texto, otorgado_en
+)
+INSERT INTO consentimiento_eventos (id_usuario, id_ficha, accion, version_texto, creado_en)
+SELECT id_usuario, id_ficha, 'otorgado', version_texto, otorgado_en FROM otorgados;
 
 -- Fotos (ilustraciones servidas por Vite desde frontend/public/vitrina-muestra/).
 INSERT INTO media (url, tipo, ancho, alto, texto_alt, credito, id_ficha, estado, subido_por)

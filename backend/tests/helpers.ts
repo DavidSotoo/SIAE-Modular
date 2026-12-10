@@ -5,6 +5,7 @@
 import jwt from 'jsonwebtoken';
 import pool from '../src/config/db.js';
 import type { Rol } from '../src/models/user.model.js';
+import { borrarHistorialDePrueba } from './limpiezaHistorial.js';
 
 export const PDF_BYTES = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n' +
@@ -68,8 +69,8 @@ export async function limpiarDatosDePrueba(): Promise<void> {
 /**
  * Borra las fichas de prueba: las de proyectos de prueba (titulo "TEST-" o con
  * integrantes 99...) y las que se llaman "TEST-..." (historicos), con sus
- * fotos y su auditoria. Consentimientos, tecnologias, agenda y firmas se van
- * por ON DELETE CASCADE. Va antes que los proyectos (la FK no tiene cascada).
+ * fotos, su auditoria y su historial de consentimientos. Consentimientos,
+ * tecnologias, agenda y firmas se van por ON DELETE CASCADE. Va antes que los proyectos (la FK no tiene cascada).
  */
 export async function limpiarFichasDePrueba(): Promise<void> {
   const fichas = `SELECT id_ficha FROM vitrina_fichas
@@ -79,6 +80,19 @@ export async function limpiarFichasDePrueba(): Promise<void> {
             UNION
             SELECT id_proyecto FROM project_members WHERE codigo_alumno LIKE '99%'
           )`;
+  // El historial es solo de insercion: se borra con el helper que apaga el
+  // trigger en una transaccion (y se niega a correr contra Neon).
+  const conexion = await pool.connect();
+  try {
+    await borrarHistorialDePrueba(conexion, {
+      databaseUrl: process.env.DATABASE_URL,
+      prefijoCodigo: '99',
+      prefijoNombre: 'TEST-',
+      fichas,
+    });
+  } finally {
+    conexion.release();
+  }
   await pool.query(`
     DELETE FROM vitrina_auditoria
     WHERE (entidad = 'ficha' AND id_entidad IN (${fichas}))

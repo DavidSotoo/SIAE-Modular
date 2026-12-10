@@ -51,6 +51,7 @@ import {
   enviarMiFichaHandler,
   filtrosPublicosHandler,
   guardarMiFichaHandler,
+  historialConsentimientosHandler,
   listarAdminHandler as listarFichasAdminHandler,
   miFichaHandler,
   obtenerAdminHandler as obtenerFichaAdminHandler,
@@ -132,6 +133,12 @@ admin.put(
 admin.get('/fichas', listarFichasAdminHandler);
 admin.post('/fichas', validateBody(historicoBody), crearHistoricoHandler);
 admin.get('/fichas/:id', validateParams(paramsIdFicha), obtenerFichaAdminHandler);
+// Historial de consentimientos: solo la coordinación (el router exige admin).
+admin.get(
+  '/fichas/:id/consentimientos',
+  validateParams(paramsIdFicha),
+  historialConsentimientosHandler,
+);
 admin.patch(
   '/fichas/:id',
   validateParams(paramsIdFicha),

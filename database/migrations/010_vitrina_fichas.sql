@@ -81,8 +81,9 @@ CREATE TABLE vitrina_ficha_tecnologias (
     PRIMARY KEY (id_ficha, id_skill)
 );
 
--- Una fila por integrante y ficha. Volver a otorgar actualiza la fila
--- (revocado_en = NULL, otorgado_en = now(), versión vigente).
+-- Estado VIGENTE: una fila por integrante y ficha. Volver a otorgar
+-- actualiza la fila (revocado_en = NULL, otorgado_en = now(), versión
+-- vigente). La historia completa vive en consentimiento_eventos.
 CREATE TABLE consentimientos (
     id_usuario     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     id_ficha       INTEGER NOT NULL REFERENCES vitrina_fichas(id_ficha) ON DELETE CASCADE,
@@ -91,6 +92,39 @@ CREATE TABLE consentimientos (
     version_texto  TEXT NOT NULL CHECK (char_length(version_texto) BETWEEN 1 AND 50),
     PRIMARY KEY (id_usuario, id_ficha)
 );
+
+-- Historial de consentimientos: una fila por cada vez que alguien otorga o
+-- revoca, en la misma transacción que actualiza consentimientos. Es solo de
+-- inserción (ver los triggers de abajo) y guarda lo mínimo: ni IP, ni user
+-- agent, ni correo. RESTRICT: no se borra un usuario ni una ficha con historia.
+CREATE TYPE accion_consentimiento AS ENUM ('otorgado', 'revocado');
+
+CREATE TABLE consentimiento_eventos (
+    id             BIGSERIAL PRIMARY KEY,
+    id_usuario     INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    id_ficha       INTEGER NOT NULL REFERENCES vitrina_fichas(id_ficha) ON DELETE RESTRICT,
+    accion         accion_consentimiento NOT NULL,
+    version_texto  TEXT NOT NULL CHECK (char_length(version_texto) BETWEEN 1 AND 50),
+    creado_en      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION consentimiento_eventos_inmutable() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'consentimiento_eventos es solo de inserción: el historial de consentimientos no se modifica ni se borra (%)', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END
+$$;
+
+CREATE TRIGGER consentimiento_eventos_sin_cambios
+    BEFORE UPDATE OR DELETE ON consentimiento_eventos
+    FOR EACH ROW EXECUTE FUNCTION consentimiento_eventos_inmutable();
+
+-- TRUNCATE no dispara triggers de fila: necesita el suyo, de sentencia.
+CREATE TRIGGER consentimiento_eventos_sin_truncate
+    BEFORE TRUNCATE ON consentimiento_eventos
+    FOR EACH STATEMENT EXECUTE FUNCTION consentimiento_eventos_inmutable();
 
 -- Agenda de un evento: qué proyectos se presentan, a qué hora y en qué sala.
 CREATE TABLE evento_proyectos (
@@ -124,6 +158,7 @@ CREATE INDEX idx_vitrina_fichas_area ON vitrina_fichas(id_area);
 CREATE INDEX idx_vitrina_fichas_ciclo ON vitrina_fichas(ciclo);
 CREATE INDEX idx_vitrina_ficha_tecnologias_skill ON vitrina_ficha_tecnologias(id_skill);
 CREATE INDEX idx_consentimientos_ficha ON consentimientos(id_ficha);
+CREATE INDEX idx_consentimiento_eventos_ficha ON consentimiento_eventos(id_ficha, creado_en);
 CREATE INDEX idx_evento_proyectos_ficha ON evento_proyectos(id_ficha);
 CREATE INDEX idx_media_ficha_estado ON media(id_ficha, estado) WHERE id_ficha IS NOT NULL;
 

@@ -3,6 +3,7 @@
 import {
   accionFichaAdmin,
   crearHistorico,
+  historialConsentimientos,
   listarFichasAdmin,
 } from '../services/vitrina.service.js';
 import { getAreas } from '../services/student.service.js';
@@ -13,12 +14,13 @@ import { skeletonTabla } from '../components/Skeleton.js';
 import { fijarTitulo } from '../components/PublicHeader.js';
 import { hrefDeFicha } from '../components/TarjetaFicha.js';
 import { escapeHtml } from '../utils/escapeHtml.js';
-import { formatearFecha } from '../utils/fechas.js';
+import { formatearFecha, formatearFechaHora } from '../utils/fechas.js';
 import {
   CLASE_BADGE_FICHA,
   ETIQUETAS_ESTADO_FICHA,
   type AccionAdminFicha,
   type EntradaHistorico,
+  type EventoConsentimiento,
   type FichaCoordinacion,
 } from '../types/vitrina.js';
 import type { Area } from '../types/index.js';
@@ -41,7 +43,8 @@ export class AdminFichasPage {
           <span class="material-symbols-outlined" aria-hidden="true">history_edu</span> Cargar histórico
         </button>
       </div>
-      <div id="tabla-fichas"></div>`;
+      <div id="tabla-fichas"></div>
+      <section id="historial-consentimientos" class="panel-fotos" aria-labelledby="titulo-historial" hidden></section>`;
     this.container
       .querySelector('#btn-historico')!
       .addEventListener('click', () => void this.abrirHistorico());
@@ -91,6 +94,11 @@ export class AdminFichasPage {
         </table>
       </div>`;
     cont
+      .querySelectorAll<HTMLButtonElement>('[data-historial]')
+      .forEach((b) =>
+        b.addEventListener('click', () => void this.abrirHistorial(Number(b.dataset.historial))),
+      );
+    cont
       .querySelectorAll<HTMLButtonElement>('[data-accion]')
       .forEach((b) =>
         b.addEventListener('click', () =>
@@ -125,12 +133,108 @@ export class AdminFichasPage {
         }</td>
         <td>${formatearFecha(f.updated_at)}</td>
         <td class="tabla-acciones">
+          ${
+            f.es_historico
+              ? ''
+              : `<button type="button" class="btn btn--ghost btn--sm" data-historial="${f.id_ficha}">
+                   <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
+                   Consentimientos<span class="sr-only"> de ${nombre}</span>
+                 </button>`
+          }
           ${publicada && !f.destacado ? boton('destacar', 'Destacar', 'star') : ''}
           ${f.destacado ? boton('quitar_destacado', 'Quitar destacado', 'star_border') : ''}
           ${f.estado_publicacion !== 'retirada' ? boton('retirar', 'Retirar', 'visibility_off') : ''}
           ${f.es_historico && f.estado_publicacion === 'retirada' ? boton('restaurar', 'Restaurar', 'restore') : ''}
         </td>
       </tr>`;
+  }
+
+  // ─── Historial de consentimientos ────────────────────────────────────────
+
+  /** Abre (o cambia) la sección del historial de una ficha y le pasa el foco. */
+  private async abrirHistorial(id: number): Promise<void> {
+    const f = this.fichas.find((x) => x.id_ficha === id);
+    if (!f) return;
+    const sec = this.container.querySelector('#historial-consentimientos') as HTMLElement;
+    sec.hidden = false;
+    sec.innerHTML = `
+      <div class="panel-fotos__cabecera">
+        <h2 id="titulo-historial" tabindex="-1">Historial de consentimientos</h2>
+        <button type="button" class="btn btn--icon" data-cerrar-historial aria-label="Cerrar historial de consentimientos">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <p class="text-muted"><strong>${escapeHtml(f.nombre)}</strong>. Cada vez que alguien otorga o revoca
+        queda registrado y no se puede modificar. Incluye a quien ya no es integrante.</p>
+      <div id="historial-contenido" aria-live="polite"></div>`;
+    sec.querySelector('[data-cerrar-historial]')!.addEventListener('click', () => {
+      sec.hidden = true;
+      sec.innerHTML = '';
+      this.container.querySelector<HTMLButtonElement>(`[data-historial="${id}"]`)?.focus();
+    });
+    sec.querySelector<HTMLElement>('#titulo-historial')!.focus();
+    await this.cargarHistorial(f);
+  }
+
+  private async cargarHistorial(f: FichaCoordinacion): Promise<void> {
+    const cont = this.container.querySelector('#historial-contenido') as HTMLElement | null;
+    if (!cont) return;
+    cont.setAttribute('aria-busy', 'true');
+    cont.innerHTML = `<span class="sr-only">Cargando historial…</span>${skeletonTabla(3, 4)}`;
+    let eventos: EventoConsentimiento[];
+    try {
+      eventos = await historialConsentimientos(f.id_ficha);
+    } catch (err) {
+      cont.removeAttribute('aria-busy');
+      cont.innerHTML = `
+        <div class="state-empty" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <div class="state-empty__title">No se pudo cargar el historial</div>
+          <div class="state-empty__msg">${escapeHtml(mensajeDeError(err))}</div>
+          <button type="button" class="btn btn--primary" data-reintentar-historial>Reintentar</button>
+        </div>`;
+      cont
+        .querySelector('[data-reintentar-historial]')!
+        .addEventListener('click', () => void this.cargarHistorial(f));
+      return;
+    }
+    cont.removeAttribute('aria-busy');
+    if (eventos.length === 0) {
+      cont.innerHTML = `
+        <div class="state-empty">
+          <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
+          <div class="state-empty__title">Sin movimientos</div>
+          <div class="state-empty__msg">Nadie del equipo ha otorgado ni revocado su consentimiento todavía.</div>
+        </div>`;
+      return;
+    }
+    cont.innerHTML = `
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-historial">
+        <table class="table">
+          <caption id="caption-historial">Consentimientos de ${escapeHtml(f.nombre)}, del más antiguo al más reciente</caption>
+          <thead>
+            <tr>
+              <th scope="col">Integrante</th>
+              <th scope="col">Acción</th>
+              <th scope="col">Versión del aviso</th>
+              <th scope="col">Fecha</th>
+            </tr>
+          </thead>
+          <tbody>${eventos
+            .map(
+              (e) => `
+            <tr>
+              <th scope="row">${escapeHtml(e.nombre)}</th>
+              <td><span class="badge ${e.accion === 'otorgado' ? 'badge--aceptada' : 'badge--rechazada'}">${
+                e.accion === 'otorgado' ? 'Otorgó' : 'Revocó'
+              }</span></td>
+              <td>${escapeHtml(e.version_texto)}</td>
+              <td>${formatearFechaHora(e.creado_en)}</td>
+            </tr>`,
+            )
+            .join('')}</tbody>
+        </table>
+      </div>`;
   }
 
   private confirmar(id: number, accion: AccionAdminFicha): void {

@@ -7,6 +7,7 @@ import type {
   EntradaAgenda,
   EntradaFicha,
   EntradaHistorico,
+  EventoConsentimiento,
   FichaCoordinacion,
   FichaEnRevision,
   FichaPublica,
@@ -101,6 +102,8 @@ export const moderarFoto = (id: number, accion: AccionModeracion, comentario?: s
   });
 
 export const listarFichasAdmin = () => api.get<FichaCoordinacion[]>('/admin/fichas');
+export const historialConsentimientos = (id: number) =>
+  api.get<EventoConsentimiento[]>(`/admin/fichas/${id}/consentimientos`);
 export const crearHistorico = (h: EntradaHistorico) =>
   api.post<{ id_ficha: number; slug: string }>('/admin/fichas', h);
 export const accionFichaAdmin = (id: number, accion: AccionAdminFicha, comentario?: string) =>

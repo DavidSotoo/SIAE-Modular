@@ -43,9 +43,12 @@ import {
   type TecnologiaRow,
 } from '../models/ficha.model.js';
 import {
+  historialDeConsentimientos,
   integrantesConConsentimiento,
   otorgarConsentimiento,
+  registrarEventoConsentimiento,
   revocarConsentimiento,
+  type EventoConsentimientoRow,
   type IntegranteConsentimientoRow,
 } from '../models/consentimiento.model.js';
 import {
@@ -603,7 +606,10 @@ export async function retirarMiFicha(idUsuario: number, motivo?: string | null):
   return obtenerMiFicha(idUsuario);
 }
 
-/** Otorga (o renueva a la versión vigente) el consentimiento propio. */
+/**
+ * Otorga (o renueva a la versión vigente) el consentimiento propio. La fila
+ * vigente y el evento del historial van en la misma transacción.
+ */
 export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
   await withTransaction(async (client) => {
     const proyecto = await proyectoDelAlumno(idUsuario, client);
@@ -611,14 +617,17 @@ export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
     if (!ficha) {
       throw notFound('Tu equipo todavía no tiene ficha: guárdala primero', 'SIN_FICHA');
     }
-    await otorgarConsentimiento(idUsuario, ficha.id_ficha, versionAviso(), client);
+    const version = versionAviso();
+    await otorgarConsentimiento(idUsuario, ficha.id_ficha, version, client);
+    await registrarEventoConsentimiento(idUsuario, ficha.id_ficha, 'otorgado', version, client);
   });
   return obtenerMiFicha(idUsuario);
 }
 
 /**
  * Revoca el consentimiento propio. Si la ficha estaba en revisión o
- * publicada, vuelve a borrador en la misma transacción y deja de ser pública.
+ * publicada, vuelve a borrador en la misma transacción y deja de ser pública:
+ * el evento del historial, la fila vigente y la auditoría van juntos.
  * La fila de la ficha se bloquea ANTES de tocar el consentimiento: una
  * aprobación simultánea espera y, al leer de nuevo, ve la revocación.
  */
@@ -627,10 +636,17 @@ export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> 
     const proyecto = await proyectoDelAlumno(idUsuario, client);
     const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
     if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
-    const revocado = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
-    if (!revocado) {
+    const versionRevocada = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
+    if (versionRevocada === null) {
       throw conflict('No tenías un consentimiento activo para esta ficha', 'SIN_CONSENTIMIENTO');
     }
+    await registrarEventoConsentimiento(
+      idUsuario,
+      ficha.id_ficha,
+      'revocado',
+      versionRevocada,
+      client,
+    );
     if (ficha.estado_publicacion === 'en_revision' || ficha.estado_publicacion === 'publicada') {
       await transicionar(
         ficha,
@@ -788,6 +804,17 @@ export async function obtenerFichaCoordinacion(idFicha: number): Promise<FichaCo
   const ficha = filas.find((f) => f.id_ficha === idFicha);
   if (!ficha) throw notFound('Ficha no encontrada');
   return { ...ficha, historial: await historialDe('ficha', idFicha) };
+}
+
+/**
+ * Historial de consentimientos de una ficha para la coordinación: nombre,
+ * acción, versión y fecha. Sin correos. Incluye a exintegrantes.
+ */
+export async function historialConsentimientosCoordinacion(
+  idFicha: number,
+): Promise<EventoConsentimientoRow[]> {
+  if (!(await obtenerFicha(idFicha))) throw notFound('Ficha no encontrada');
+  return historialDeConsentimientos(idFicha);
 }
 
 /**

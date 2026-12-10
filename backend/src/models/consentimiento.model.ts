@@ -1,5 +1,8 @@
 // Consentimiento de cada integrante para publicar la ficha de su equipo.
-// Una fila por (usuario, ficha): volver a otorgar la reescribe.
+// consentimientos guarda el estado vigente: una fila por (usuario, ficha) que
+// se reescribe al volver a otorgar. consentimiento_eventos guarda la historia
+// completa y es solo de inserción (un trigger impide UPDATE, DELETE y
+// TRUNCATE). El service escribe las dos en la misma transacción.
 import type pg from 'pg';
 import pool from '../config/db.js';
 
@@ -58,16 +61,65 @@ export async function otorgarConsentimiento(
   );
 }
 
-/** Marca el consentimiento como revocado. false si no había uno activo. */
+/**
+ * Marca el consentimiento como revocado. Devuelve la versión del aviso que
+ * se revocó, o null si no había uno activo.
+ */
 export async function revocarConsentimiento(
   idUsuario: number,
   idFicha: number,
   client: pg.PoolClient,
-): Promise<boolean> {
-  const res = await client.query(
+): Promise<string | null> {
+  const res = await client.query<{ version_texto: string }>(
     `UPDATE consentimientos SET revocado_en = now()
-     WHERE id_usuario = $1 AND id_ficha = $2 AND revocado_en IS NULL`,
+     WHERE id_usuario = $1 AND id_ficha = $2 AND revocado_en IS NULL
+     RETURNING version_texto`,
     [idUsuario, idFicha],
   );
-  return (res.rowCount ?? 0) > 0;
+  return res.rows[0]?.version_texto ?? null;
+}
+
+export type AccionConsentimiento = 'otorgado' | 'revocado';
+
+/** Agrega un evento al historial. Va en la transacción que cambia consentimientos. */
+export async function registrarEventoConsentimiento(
+  idUsuario: number,
+  idFicha: number,
+  accion: AccionConsentimiento,
+  version: string,
+  client: pg.PoolClient,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO consentimiento_eventos (id_usuario, id_ficha, accion, version_texto)
+     VALUES ($1, $2, $3, $4)`,
+    [idUsuario, idFicha, accion, version],
+  );
+}
+
+/** Un evento del historial tal como lo ve la coordinación (sin correos ni códigos). */
+export interface EventoConsentimientoRow {
+  id: string;
+  nombre: string;
+  accion: AccionConsentimiento;
+  version_texto: string;
+  creado_en: Date;
+}
+
+/**
+ * Historial completo de una ficha, del más antiguo al más reciente. Incluye a
+ * quien ya no es integrante: no se filtra por la membresía actual.
+ */
+export async function historialDeConsentimientos(
+  idFicha: number,
+  db: Db = pool,
+): Promise<EventoConsentimientoRow[]> {
+  const res = await db.query<EventoConsentimientoRow>(
+    `SELECT e.id::text AS id, u.nombre, e.accion, e.version_texto, e.creado_en
+     FROM consentimiento_eventos e
+     JOIN users u ON u.id = e.id_usuario
+     WHERE e.id_ficha = $1
+     ORDER BY e.creado_en, e.id`,
+    [idFicha],
+  );
+  return res.rows;
 }

@@ -330,6 +330,15 @@ export interface FichaEnRevision {
   fotos_pendientes: number;
 }
 
+/** Un evento del historial de consentimientos (solo coordinación; sin correos). */
+export interface EventoConsentimiento {
+  id: string;
+  nombre: string;
+  accion: 'otorgado' | 'revocado';
+  version_texto: string;
+  creado_en: string;
+}
+
 export interface FichaCoordinacion {
   id_ficha: number;
   slug: string;

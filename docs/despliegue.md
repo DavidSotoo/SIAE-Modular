@@ -297,6 +297,19 @@ Fichas públicas de proyectos, consentimiento del equipo, agenda de eventos y
 buscador sin acentos. **No trae variables de entorno nuevas** y reutiliza
 Cloudinary tal como quedó en la sección 6.
 
+**Historial de consentimientos.** La 010 también crea `consentimiento_eventos`
+(enum `accion_consentimiento`: `otorgado`, `revocado`). `consentimientos` es el
+estado vigente; cada vez que alguien otorga o revoca, el backend inserta un
+evento en la misma transacción. La tabla es **solo de inserción**: los triggers
+`consentimiento_eventos_sin_cambios` (`BEFORE UPDATE OR DELETE`, por fila) y
+`consentimiento_eventos_sin_truncate` (`BEFORE TRUNCATE`) lanzan
+_"consentimiento_eventos es solo de inserción…"_. Guarda lo mínimo: usuario,
+ficha, acción, versión del aviso y fecha (sin IP, user agent ni correo). Las FK
+son `ON DELETE RESTRICT`: no se puede borrar un usuario ni una ficha con
+historial. Solo la coordinación lo consulta, en
+`GET /api/admin/fichas/:id/consentimientos` y en _Fichas de la vitrina →
+Consentimientos_.
+
 **1) Verificar `unaccent` en la branch de Neon** (antes de migrar):
 
 ```bash
@@ -322,17 +335,34 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/010_vitrina_ficha
 ```bash
 psql "$DATABASE_URL" -c "SELECT enum_range(NULL::entidad_auditoria);"   # {evento,media,ficha}
 psql "$DATABASE_URL" -c "SELECT to_tsvector('spanish', vitrina_unaccent('Gestión')) @@ websearch_to_tsquery('spanish', vitrina_unaccent('gestion'));"   # t
+psql "$DATABASE_URL" -c "SELECT to_regclass('consentimiento_eventos');"   # consentimiento_eventos (no vacío)
+psql "$DATABASE_URL" -c "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'consentimiento_eventos'::regclass AND NOT tgisinternal;"   # los dos triggers, tgenabled = O
+# El trigger bloquea el UPDATE. Con la tabla vacía un UPDATE no dispara triggers
+# de fila, así que se crea una ficha y un evento de verificación DENTRO de una
+# transacción que nunca se confirma: el UPDATE debe fallar y no queda nada
+# (solo se consumen un id_ficha y un id de las secuencias).
+psql "$DATABASE_URL" -c "BEGIN; WITH f AS (INSERT INTO vitrina_fichas (es_historico, slug, nombre) VALUES (true, 'verificacion-trigger-010', 'Verificación del trigger') RETURNING id_ficha) INSERT INTO consentimiento_eventos (id_usuario, id_ficha, accion, version_texto) SELECT (SELECT id FROM users ORDER BY id LIMIT 1), id_ficha, 'otorgado', 'verificacion' FROM f; UPDATE consentimiento_eventos SET version_texto = 'x' WHERE version_texto = 'verificacion'; ROLLBACK;"
+# Esperado: ERROR:  consentimiento_eventos es solo de inserción: … (UPDATE)
+psql "$DATABASE_URL" -c "SELECT count(*) FROM vitrina_fichas WHERE slug = 'verificacion-trigger-010';"   # 0
 curl -s https://<backend>/api/public/fichas            # {"fichas":[],"pagina":1,...}
 curl -s https://<backend>/api/public/destacados        # []
 ```
 
 **Revertir:** `database/rollbacks/010_vitrina_fichas_down.sql`. **No borra
-datos por su cuenta**: si ya hay fichas, fotos de fichas o auditoría de fichas,
+datos por su cuenta**: si ya hay historial de consentimientos
+(`consentimiento_eventos`), fichas, fotos de fichas o auditoría de fichas,
 aborta con un mensaje y hay que limpiarlas antes a mano (las fotos también en
 Cloudinary, carpeta `vitrina/fichas/`). No borra la extensión `unaccent`.
 
 En local, después de la 010: `database/seeds/003_vitrina_fichas.sql` siembra
-cuatro fichas `TEST-` (una histórica publicada sin nombres).
+cuatro fichas `TEST-` (una histórica publicada sin nombres), con el evento
+`otorgado` de cada consentimiento sembrado. Es idempotente.
+
+Las pruebas (backend y e2e) borran su propio historial con
+`backend/tests/limpiezaHistorial.ts`, que apaga el trigger de filas dentro de
+una sola transacción. Ese helper se niega a correr con `NODE_ENV=production` o
+si el host de la base contiene `neon.tech`; nada en `backend/src` puede apagar
+el trigger.
 
 ## 7. Orden obligatorio de despliegue (todo PR)
 

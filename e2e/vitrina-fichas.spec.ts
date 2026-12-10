@@ -139,6 +139,40 @@ test('el mentor asignado la aprueba', async ({ page, iniciarSesion }) => {
   await expect(page.getByText('Nada por revisar')).toBeVisible();
 });
 
+for (const tema of ['light', 'dark'] as const) {
+  test(`la coordinación ve el historial de consentimientos (axe, tema ${tema === 'light' ? 'claro' : 'oscuro'})`, async ({
+    page,
+    iniciarSesion,
+    auditarAccesibilidad,
+  }) => {
+    await iniciarSesion('admin', { tema });
+    await page.goto('/#/admin/fichas');
+    await esperarCarga(page);
+
+    await page
+      .getByRole('button', { name: `Consentimientos de ${VITRINA_E2E.ficha.nombre}` })
+      .click();
+    const seccion = page.getByRole('region', { name: 'Historial de consentimientos' });
+    await expect(
+      seccion.getByRole('heading', { name: 'Historial de consentimientos' }),
+    ).toBeFocused();
+
+    const tabla = seccion.getByRole('table', {
+      name: `Consentimientos de ${VITRINA_E2E.ficha.nombre}, del más antiguo al más reciente`,
+    });
+    await expect(tabla).toBeVisible();
+    // Los dos integrantes otorgaron en la prueba del alumno, en ese orden.
+    const filas = tabla.locator('tbody tr');
+    await expect(filas).toHaveCount(2);
+    await expect(filas.nth(0).getByRole('rowheader')).toHaveText('E2E-Vera Vitrina');
+    await expect(filas.nth(1).getByRole('rowheader')).toHaveText('E2E-Carlos Compañero');
+    await expect(filas.nth(0)).toContainText('Otorgó');
+    await expect(seccion).not.toContainText('@');
+
+    await auditarAccesibilidad();
+  });
+}
+
 test('un visitante la encuentra en el buscador y la abre (escritorio)', async ({ page }) => {
   await buscarYAbrir(page);
 });
