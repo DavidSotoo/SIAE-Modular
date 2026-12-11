@@ -2,7 +2,7 @@
 // la aprueba y un visitante la encuentra en el buscador (sin acentos) y la
 // abre, en escritorio y en celular. Las pruebas dependen unas de otras: van
 // en serie y en este orden.
-import { E2E, VITRINA_E2E } from './entorno.js';
+import { E2E, EVENTOS_E2E, VITRINA_E2E } from './entorno.js';
 import { test, expect, esperarCarga, sesionDe } from './fixtures.js';
 import type { Page } from '@playwright/test';
 
@@ -87,6 +87,35 @@ test('el alumno edita su ficha, da su consentimiento y la envía a revisión', a
   const vista = page.getByRole('region', { name: 'Vista previa' });
   await expect(vista.getByRole('heading', { name: VITRINA_E2E.ficha.nombre })).toBeVisible();
 
+  // Enlaces que no son https: el error sale junto al campo (no solo en un
+  // aviso), el campo queda marcado y el foco va al primero con error.
+  const demo = editor.getByLabel('Enlace a la demo');
+  const video = editor.getByLabel('Enlace al video');
+  await demo.fill('http://demo.example.com');
+  await video.fill('no es un enlace');
+  await editor.getByRole('button', { name: 'Guardar' }).click();
+  await expect(demo).toBeFocused();
+  for (const [campo, id] of [
+    [demo, 'fi-demo'],
+    [video, 'fi-video'],
+  ] as const) {
+    await expect(campo).toHaveAttribute('aria-invalid', 'true');
+    await expect(campo).toHaveAttribute('aria-describedby', `${id}-error`);
+    await expect(page.locator(`#${id}-error`)).toBeVisible();
+    await expect(page.locator(`#${id}-error`)).toContainText('https://');
+  }
+  await expect(demo).toHaveAccessibleDescription(
+    /El enlace de la demo debe ser una dirección https:\/\//,
+  );
+  await expect(editor.getByLabel('Enlace al repositorio')).not.toHaveAttribute('aria-invalid');
+  // Al corregirlo, el error se quita en cuanto el valor es válido.
+  await demo.fill('https://demo.example.com');
+  await expect(demo).not.toHaveAttribute('aria-invalid');
+  await expect(page.locator('#fi-demo-error')).toBeHidden();
+  await demo.fill('');
+  await video.fill('');
+  await expect(video).not.toHaveAttribute('aria-invalid');
+
   await editor.getByRole('button', { name: 'Guardar' }).click();
   await expect(page.getByText('Ficha guardada.')).toBeVisible();
 
@@ -97,20 +126,71 @@ test('el alumno edita su ficha, da su consentimiento y la envía a revisión', a
   await consentimiento.getByRole('button', { name: 'Acepto que se publique' }).click();
   await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
 
-  // Sin el compañero no se puede enviar: el error dice quién falta (sin correos).
-  await page.getByRole('button', { name: 'Enviar a revisión' }).click();
-  await expect(page.getByText('Falta el consentimiento de: E2E-Carlos Compañero')).toBeVisible();
+  // Con su consentimiento no basta: mientras falte el compañero, el botón
+  // sigue deshabilitado y la ayuda dice quién falta (sin correos).
+  const enviar = page.getByRole('button', { name: 'Enviar a revisión' });
+  await expect(enviar).toBeDisabled();
+  await expect(enviar).toHaveAccessibleDescription(
+    'Para enviarla falta el consentimiento de: E2E-Carlos Compañero.',
+  );
 
-  // El compañero acepta desde su sesión.
+  // El compañero acepta desde su sesión; al recargar, ya se puede enviar.
   const res = await request.post(`${E2E.backendUrl}/api/vitrina/mi-ficha/consentimiento`, {
     headers: { Authorization: `Bearer ${sesionDe('companeroVitrina').token}` },
   });
   expect(res.status()).toBe(200);
+  await page.reload();
+  await esperarCarga(page);
+  await expect(enviar).toBeEnabled();
+  await expect(enviar).toHaveAccessibleDescription(/Todo el equipo ya dio su consentimiento/);
 
-  await page.getByRole('button', { name: 'Enviar a revisión' }).click();
+  await enviar.click();
   await expect(page.getByText('Ficha enviada a revisión.')).toBeVisible();
   await expect(page.getByRole('status').getByText('En revisión')).toBeVisible();
-  await expect(editor.getByLabel('Nombre del proyecto')).toBeDisabled();
+
+  // En revisión nada del editor es editable, y un texto explica por qué.
+  const motivo = 'No puedes editar la ficha mientras tu mentor la revisa.';
+  await expect(editor.getByText(motivo)).toBeVisible();
+  const controles = editor.locator('input, textarea, select');
+  expect(await controles.count()).toBeGreaterThan(8);
+  for (const control of await controles.all()) await expect(control).not.toBeEditable();
+  await expect(editor.getByRole('button', { name: 'Agregar' })).toBeDisabled();
+  await expect(editor.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+  await expect(editor.getByRole('button', { name: /^TypeScript/ })).toBeDisabled();
+  await expect(enviar).toBeDisabled();
+  await expect(
+    editor.getByRole('group', { name: 'Datos de la ficha' }),
+  ).toHaveAccessibleDescription(new RegExp(motivo));
+});
+
+test('una vista vieja se pone al día si la ficha cambió en otra sesión', async ({
+  page,
+  iniciarSesion,
+}) => {
+  // El compañero abrió la página antes del envío: su vista dice "Borrador" y
+  // deja editar. Se simula cambiando el estado en la primera carga.
+  await iniciarSesion('companeroVitrina');
+  let primera = true;
+  await page.route('**/api/vitrina/mi-ficha', async (route) => {
+    if (route.request().method() !== 'GET' || !primera) return route.fallback();
+    primera = false;
+    const res = await route.fetch();
+    const datos = await res.json();
+    datos.ficha.estado_publicacion = 'borrador';
+    await route.fulfill({ response: res, json: datos });
+  });
+  await page.goto('/#/mi-vitrina');
+  await esperarCarga(page);
+  const editor = page.getByRole('region', { name: 'Contenido de la ficha' });
+  await expect(editor.getByLabel('Nombre del proyecto')).toBeEditable();
+
+  // Al guardar, el servidor responde 409 y la vista se recarga con el estado real.
+  await editor.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('status').getByText('En revisión')).toBeVisible();
+  await expect(editor.getByLabel('Nombre del proyecto')).not.toBeEditable();
+  await expect(
+    editor.getByText('No puedes editar la ficha mientras tu mentor la revisa.'),
+  ).toBeVisible();
 });
 
 test('el mentor asignado la aprueba', async ({ page, iniciarSesion }) => {
@@ -201,8 +281,52 @@ test('el buscador sin resultados sugiere quitar filtros', async ({ page }) => {
   ).toBeVisible();
 });
 
+/**
+ * Abre la agenda del evento próximo y comprueba que la tabla cabe: ni la
+ * página ni la tabla piden scroll lateral, y Horario y Sala se ven completos
+ * dentro del modal.
+ */
+async function agendaSinScrollLateral(page: Page): Promise<void> {
+  await page.goto('/#/admin/eventos');
+  await esperarCarga(page);
+  await page
+    .getByRole('button', { name: `Agenda ${EVENTOS_E2E.proximo.titulo}`, exact: true })
+    .click();
+  const modal = page.getByRole('dialog', { name: `Agenda de “${EVENTOS_E2E.proximo.titulo}”` });
+  await expect(modal).toBeVisible();
+  const tabla = modal.getByRole('region', { name: 'Proyectos que se pueden agendar' });
+  const desborde = await tabla.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(desborde, 'scroll horizontal en la tabla de la agenda').toBeLessThanOrEqual(0);
+  await sinDesbordeHorizontal(page);
+
+  const caja = (await modal.boundingBox())!;
+  for (const campo of [
+    modal.getByLabel(`Horario de ${VITRINA_E2E.historico.nombre}`, { exact: false }),
+    modal.getByLabel(`Sala de ${VITRINA_E2E.historico.nombre}`),
+  ]) {
+    const b = (await campo.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(caja.x);
+    expect(b.x + b.width).toBeLessThanOrEqual(caja.x + caja.width);
+  }
+  await modal.getByRole('button', { name: 'Cancelar' }).click();
+}
+
+test.describe('agenda del evento en escritorio (1568 px)', () => {
+  test.use({ viewport: { width: 1568, height: 900 } });
+
+  test('Horario y Sala se ven sin scroll horizontal', async ({ page, iniciarSesion }) => {
+    await iniciarSesion('admin');
+    await agendaSinScrollLateral(page);
+  });
+});
+
 test.describe('en celular', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('la agenda del evento se apila sin scroll horizontal', async ({ page, iniciarSesion }) => {
+    await iniciarSesion('admin');
+    await agendaSinScrollLateral(page);
+  });
 
   test('un visitante la encuentra en el buscador y la abre', async ({ page }) => {
     await page.goto('/vitrina');

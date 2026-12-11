@@ -160,8 +160,8 @@ export class AdminFichasPage {
     sec.innerHTML = `
       <div class="panel-fotos__cabecera">
         <h2 id="titulo-historial" tabindex="-1">Historial de consentimientos</h2>
-        <button type="button" class="btn btn--icon" data-cerrar-historial aria-label="Cerrar historial de consentimientos">
-          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        <button type="button" class="btn btn--icon" data-cerrar-historial>
+          <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar historial de consentimientos</span>
         </button>
       </div>
       <p class="text-muted"><strong>${escapeHtml(f.nombre)}</strong>. Cada vez que alguien otorga o revoca

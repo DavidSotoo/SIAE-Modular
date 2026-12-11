@@ -19,6 +19,7 @@ import { AdminFichasPage } from './pages/AdminFichasPage.js';
 import { renderPublicHeader } from './components/PublicHeader.js';
 import { renderErrorState } from './pages/ErrorStatePage.js';
 import { instalarRespaldoDeImagenes } from './utils/respaldoImagenes.js';
+import { vigilarFuenteDeIconos } from './components/Icono.js';
 import { inicioDeRol, rolRequerido } from './rutas.js';
 import { pedirInicioDeSesion, tokenVencido } from './services/sesion.js';
 import { cancelarPeticionesDeRuta } from './services/api.js';
@@ -26,6 +27,7 @@ import { cancelarPeticionesDeRuta } from './services/api.js';
 // Apply theme ASAP to avoid flash of wrong theme
 applyStoredTheme();
 instalarRespaldoDeImagenes();
+vigilarFuenteDeIconos();
 
 function getStoredUser(): { rol?: Rol; codigo_cucei?: string | null } | null {
   const raw = localStorage.getItem('siae_user');

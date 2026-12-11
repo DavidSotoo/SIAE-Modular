@@ -6,12 +6,16 @@
 // - Tab y Shift+Tab circulan dentro del modal (no se escapan al fondo);
 // - Escape lo cierra;
 // - al cerrar, el foco vuelve al elemento que lo abrio.
+import { icono } from './Icono.js';
+
 export interface ModalOptions {
   id: string;
   title: string;
   contentHtml: string;
   confirmLabel?: string;
   confirmClass?: string;
+  /** 'amplio' para contenido ancho (tablas): hasta 960 px en lugar de 480 px. */
+  ancho?: 'normal' | 'amplio';
   onConfirm: (modal: Modal) => void | Promise<void>;
 }
 
@@ -36,7 +40,9 @@ export class Modal {
     el.className = 'modal-backdrop hidden';
     el.id = this.opts.id + '-backdrop';
     el.innerHTML =
-      '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="' +
+      '<div class="modal' +
+      (this.opts.ancho === 'amplio' ? ' modal--amplio' : '') +
+      '" role="dialog" aria-modal="true" aria-labelledby="' +
       this.opts.id +
       '-title">' +
       '<div class="modal__header">' +
@@ -45,7 +51,9 @@ export class Modal {
       '-title">' +
       this.opts.title +
       '</h2>' +
-      '<button class="btn btn--icon modal__close" aria-label="Cerrar"><span class="material-symbols-outlined">close</span></button>' +
+      '<button type="button" class="btn btn--icon modal__close">' +
+      icono('close') +
+      '<span class="sr-only">Cerrar</span></button>' +
       '</div>' +
       '<div class="modal__body">' +
       this.opts.contentHtml +

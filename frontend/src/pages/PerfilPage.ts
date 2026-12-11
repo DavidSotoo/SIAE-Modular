@@ -108,7 +108,7 @@ export class PerfilPage {
     } catch (err) {
       this.container.innerHTML =
         '<div class="state-empty">' +
-        '<span class="material-symbols-outlined">error</span>' +
+        '<span class="material-symbols-outlined" aria-hidden="true">error</span>' +
         '<div class="state-empty__title">Error</div>' +
         '<div class="state-empty__msg">' +
         mensajeDeError(err) +
@@ -138,14 +138,14 @@ export class PerfilPage {
               ${
                 me.email
                   ? `<div class="pv-code">
-                <span class="material-symbols-outlined" style="font-size:14px">mail</span>
+                <span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px">mail</span>
                 ${escapeHtml(me.email)}
               </div>`
                   : ''
               }
               <div class="pv-badges">
                 <span class="pv-badge pv-badge--semestre">
-                  <span class="material-symbols-outlined" style="font-size:13px">badge</span>
+                  <span class="material-symbols-outlined" aria-hidden="true" style="font-size:13px">badge</span>
                   ${ROL_LABEL[me.rol] ?? me.rol}
                 </span>
               </div>
@@ -187,13 +187,13 @@ export class PerfilPage {
         : p.areas
             .map(
               (a) =>
-                `<span class="pv-area-chip"><span class="material-symbols-outlined" style="font-size:14px">label</span>${escapeHtml(a.nombre)}</span>`,
+                `<span class="pv-area-chip"><span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px">label</span>${escapeHtml(a.nombre)}</span>`,
             )
             .join('');
 
     const bioSection = p.bio
       ? `<div class="pv-card">
-           <div class="pv-card-title"><span class="material-symbols-outlined">person</span>Sobre mí</div>
+           <div class="pv-card-title"><span class="material-symbols-outlined" aria-hidden="true">person</span>Sobre mí</div>
            <p class="pv-bio-text">${escapeHtml(p.bio)}</p>
          </div>`
       : '';
@@ -201,9 +201,9 @@ export class PerfilPage {
     const portafolioHref = safeUrl(p.portafolio_url);
     const portafolioSection = portafolioHref
       ? `<div class="pv-card">
-           <div class="pv-card-title"><span class="material-symbols-outlined">link</span>Portafolio / LinkedIn</div>
+           <div class="pv-card-title"><span class="material-symbols-outlined" aria-hidden="true">link</span>Portafolio / LinkedIn</div>
            <a class="pv-link" href="${escapeHtml(portafolioHref)}" target="_blank" rel="noopener noreferrer">
-             <span class="material-symbols-outlined" style="font-size:16px">open_in_new</span>
+             <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px">open_in_new</span>
              ${escapeHtml(portafolioHref)}
            </a>
          </div>`
@@ -220,18 +220,18 @@ export class PerfilPage {
             <div class="pv-hero-info">
               <h1 class="pv-name">${escapeHtml(p.nombre)}</h1>
               <div class="pv-code">
-                <span class="material-symbols-outlined" style="font-size:14px">badge</span>
+                <span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px">badge</span>
                 ${escapeHtml(p.codigo_cucei)}
               </div>
               <div class="pv-badges">
                 <span class="pv-badge ${estado.cls}">
-                  <span class="material-symbols-outlined" style="font-size:13px">${estado.icon}</span>
+                  <span class="material-symbols-outlined" aria-hidden="true" style="font-size:13px">${estado.icon}</span>
                   ${estado.label}
                 </span>
                 ${
                   p.semestre
                     ? `<span class="pv-badge pv-badge--semestre">
-                  <span class="material-symbols-outlined" style="font-size:13px">school</span>
+                  <span class="material-symbols-outlined" aria-hidden="true" style="font-size:13px">school</span>
                   Semestre ${p.semestre}
                 </span>`
                     : ''
@@ -239,7 +239,7 @@ export class PerfilPage {
                 ${
                   p.disponibilidad
                     ? `<span class="pv-badge pv-badge--disponibilidad">
-                  <span class="material-symbols-outlined" style="font-size:13px">schedule</span>
+                  <span class="material-symbols-outlined" aria-hidden="true" style="font-size:13px">schedule</span>
                   ${DISPONIBILIDAD_LABEL[p.disponibilidad]}
                 </span>`
                     : ''
@@ -248,7 +248,7 @@ export class PerfilPage {
             </div>
             <div class="pv-hero-actions">
               <button id="edit-profile-btn" class="btn btn--primary">
-                <span class="material-symbols-outlined">edit</span>
+                <span class="material-symbols-outlined" aria-hidden="true">edit</span>
                 Editar perfil
               </button>
             </div>
@@ -260,7 +260,7 @@ export class PerfilPage {
 
         <!-- Skills card -->
         <div class="pv-card">
-          <div class="pv-card-title"><span class="material-symbols-outlined">code</span>Habilidades</div>
+          <div class="pv-card-title"><span class="material-symbols-outlined" aria-hidden="true">code</span>Habilidades</div>
           ${
             hardSkills.length > 0 || softSkills.length > 0
               ? `
@@ -279,7 +279,7 @@ export class PerfilPage {
 
         <!-- Areas card -->
         <div class="pv-card">
-          <div class="pv-card-title"><span class="material-symbols-outlined">category</span>Áreas de Interés</div>
+          <div class="pv-card-title"><span class="material-symbols-outlined" aria-hidden="true">category</span>Áreas de Interés</div>
           <div class="pv-areas-list">${areaChips}</div>
         </div>
 
@@ -301,7 +301,7 @@ export class PerfilPage {
       <div class="section-header">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px;">
           <button id="back-to-view-btn" class="btn btn--outlined" style="display:inline-flex;align-items:center;gap:6px;font-size:14px;padding:6px 14px;">
-            <span class="material-symbols-outlined" style="font-size:18px">arrow_back</span>
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px">arrow_back</span>
             Ver perfil
           </button>
           <h1 style="margin:0;">Editar perfil</h1>
@@ -361,7 +361,7 @@ export class PerfilPage {
         <div class="mt-8 flex justify-end" style="gap:12px;">
           <button type="button" id="cancel-edit-btn" class="btn btn--outlined">Cancelar</button>
           <button type="submit" class="btn btn--primary" id="save-btn">
-            <span class="material-symbols-outlined">save</span>
+            <span class="material-symbols-outlined" aria-hidden="true">save</span>
             Guardar Perfil
           </button>
         </div>
@@ -542,7 +542,8 @@ export class PerfilPage {
         title: 'Error al guardar',
       });
       btn.disabled = false;
-      btn.innerHTML = '<span class="material-symbols-outlined">save</span> Guardar Perfil';
+      btn.innerHTML =
+        '<span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar Perfil';
     }
   }
 }

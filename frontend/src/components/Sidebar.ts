@@ -113,8 +113,8 @@ function montarBackdrop(): HTMLElement {
 export function renderTopbar(container: HTMLElement): void {
   container.className = 'topbar';
   container.innerHTML =
-    '<button class="btn btn--icon" id="btn-menu" aria-label="Abrir menú" aria-expanded="false" aria-controls="sidebar-container">' +
-    '<span class="material-symbols-outlined">menu</span></button>' +
+    '<button class="btn btn--icon" id="btn-menu" aria-expanded="false" aria-controls="sidebar-container">' +
+    '<span class="material-symbols-outlined" aria-hidden="true">menu</span><span class="sr-only">Abrir menú</span></button>' +
     '<span class="topbar__title">SIAE</span>';
 
   montarBackdrop();
@@ -142,7 +142,7 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
           '" class="' +
           ('#' + activePath === l.href ? 'active' : '') +
           '">' +
-          '<span class="material-symbols-outlined">' +
+          '<span class="material-symbols-outlined" aria-hidden="true">' +
           l.icon +
           '</span>' +
           '<span>' +
@@ -159,7 +159,7 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
     '</button>' +
     // Logout
     '<a href="#" id="btn-logout">' +
-    '<span class="material-symbols-outlined">logout</span><span>Cerrar sesión</span>' +
+    '<span class="material-symbols-outlined" aria-hidden="true">logout</span><span>Cerrar sesión</span>' +
     '</a></div>';
 
   // Init toggle state

@@ -453,8 +453,8 @@ export class AdminEventosPage {
     panel.innerHTML = `
       <div class="panel-fotos__cabecera">
         <h2 id="titulo-panel-fotos" tabindex="-1">Fotos de “${escapeHtml(evento.titulo)}”</h2>
-        <button type="button" class="btn btn--icon" data-cerrar-panel aria-label="Cerrar panel de fotos">
-          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        <button type="button" class="btn btn--icon" data-cerrar-panel>
+          <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar panel de fotos</span>
         </button>
       </div>
       <p class="text-muted">${activas} de ${MAX_FOTOS_POR_EVENTO} fotos. Las fotos se reducen a 2000 px y se les
@@ -592,8 +592,8 @@ export class AdminEventosPage {
         </div>
         ${
           f.estado === 'lista' || f.estado === 'error'
-            ? `<button type="button" class="btn btn--icon" data-quitar="${f.id}" aria-label="Quitar ${escapeHtml(f.archivo.name)} de la cola">
-                 <span class="material-symbols-outlined" aria-hidden="true">delete</span></button>`
+            ? `<button type="button" class="btn btn--icon" data-quitar="${f.id}">
+                 <span class="material-symbols-outlined" aria-hidden="true">delete</span><span class="sr-only">Quitar ${escapeHtml(f.archivo.name)} de la cola</span></button>`
             : ''
         }
       </li>`,
@@ -721,10 +721,10 @@ export class AdminEventosPage {
           <tr data-ficha="${id}">
             <td><input type="checkbox" id="ag-${id}" ${a ? 'checked' : ''} /></td>
             <th scope="row"><label for="ag-${id}">${escapeHtml(f.nombre)}</label></th>
-            <td><label class="sr-only" for="ag-hora-${id}">Horario de ${escapeHtml(f.nombre)} (${ETIQUETA_ZONA})</label>
+            <td data-columna="Horario"><label class="sr-only" for="ag-hora-${id}">Horario de ${escapeHtml(f.nombre)} (${ETIQUETA_ZONA})</label>
                 <input type="datetime-local" class="form-control" id="ag-hora-${id}"
                        value="${a?.horario ? aDatetimeLocal(a.horario) : ''}" /></td>
-            <td><label class="sr-only" for="ag-sala-${id}">Sala de ${escapeHtml(f.nombre)}</label>
+            <td data-columna="Sala"><label class="sr-only" for="ag-sala-${id}">Sala de ${escapeHtml(f.nombre)}</label>
                 <input class="form-control" id="ag-sala-${id}" maxlength="100" value="${escapeHtml(a?.sala ?? '')}" /></td>
           </tr>`;
       })
@@ -735,6 +735,7 @@ export class AdminEventosPage {
       id: 'modal-agenda',
       title: `Agenda de “${escapeHtml(ev.titulo)}”`,
       confirmLabel: 'Guardar agenda',
+      ancho: 'amplio',
       contentHtml:
         publicadas.length === 0
           ? '<p>Todavía no hay fichas publicadas para agendar.</p>'
@@ -746,7 +747,7 @@ export class AdminEventosPage {
             : ''
         }
         <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-agenda">
-          <table class="table">
+          <table class="table tabla-agenda">
             <caption id="caption-agenda" class="sr-only">Proyectos que se pueden agendar</caption>
             <thead><tr>
               <th scope="col"><span class="sr-only">Incluir</span></th>

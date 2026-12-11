@@ -48,6 +48,54 @@ const EXPLICACION_ESTADO: Record<EstadoFicha, string> = {
   retirada: 'No es pública. Si la editas y guardas, vuelve a borrador.',
 };
 
+/** Por qué no se puede editar (solo los estados que el servidor no deja editar). */
+const MOTIVO_NO_EDITABLE: Partial<Record<EstadoFicha, string>> = {
+  en_revision:
+    'No puedes editar la ficha mientras tu mentor la revisa. Si pide cambios, vuelve a ser editable.',
+  publicada:
+    'No puedes editar una ficha publicada. Para cambiarla, retírala o revoca un consentimiento: vuelve a borrador.',
+};
+
+/**
+ * Errores que significan "la ficha cambió de estado en otra pestaña o en otra
+ * sesión" (el mentor la aprobó, un compañero la envió o revocó): en vez de solo
+ * avisar, se recarga la ficha para que la vista muestre el estado real.
+ */
+const CODIGOS_DESFASADOS = new Set([
+  'FICHA_NO_EDITABLE',
+  'TRANSICION_INVALIDA',
+  'SIN_CONSENTIMIENTO',
+  'LIMITE_FOTOS',
+]);
+
+/** Enlaces de la ficha: el servidor solo acepta https con dominio (ficha.service). */
+const ENLACES = [
+  { id: 'fi-demo', nombre: 'de la demo' },
+  { id: 'fi-repo', nombre: 'del repositorio' },
+  { id: 'fi-video', nombre: 'del video' },
+] as const;
+
+function errorDeEnlace(valor: string, nombre: string): string | null {
+  const t = valor.trim();
+  if (!t) return null;
+  const mensaje = `El enlace ${nombre} debe ser una dirección https:// válida (por ejemplo, https://github.com/equipo/proyecto).`;
+  try {
+    const url = new URL(t);
+    if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) {
+      return mensaje;
+    }
+    return null;
+  } catch {
+    return mensaje;
+  }
+}
+
+/** Nombres separados por comas y "y": "Ana", "Ana y Beto", "Ana, Beto y Carla". */
+function listaDeNombres(nombres: string[]): string {
+  if (nombres.length <= 1) return nombres.join('');
+  return `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
+
 export class MiVitrinaPage {
   private datos: MiFicha | null = null;
   private areas: Area[] = [];
@@ -119,8 +167,19 @@ export class MiVitrinaPage {
     }
 
     const estado = ficha?.estado_publicacion ?? 'borrador';
+    // Igual que el servidor: se edita en borrador o rechazada; una retirada se
+    // puede editar y al guardarla vuelve a borrador (guardarMiFicha).
     const editable =
       !ficha || estado === 'borrador' || estado === 'rechazada' || estado === 'retirada';
+    const motivoNoEditable = editable
+      ? null
+      : (MOTIVO_NO_EDITABLE[estado] ?? 'En este estado no se puede editar la ficha.');
+    // Enviar exige ficha guardada, estado borrador o rechazada y el
+    // consentimiento vigente de TODO el equipo (no solo el propio).
+    const faltan = d.integrantes.filter((i) => !i.vigente);
+    const consentimientoCompleto = d.consentimiento_completo && faltan.length === 0;
+    const puedeEnviar =
+      Boolean(ficha) && (estado === 'borrador' || estado === 'rechazada') && consentimientoCompleto;
 
     this.container.innerHTML = `
       <div class="section-header">
@@ -153,16 +212,24 @@ export class MiVitrinaPage {
         <section class="card mi-vitrina__editor" aria-labelledby="titulo-editor">
           <h2 id="titulo-editor" class="text-title">Contenido de la ficha</h2>
           <form id="form-ficha" novalidate>
-            <fieldset ${editable ? '' : 'disabled'} class="mi-vitrina__campos">
+            ${
+              motivoNoEditable
+                ? `<p class="info-box mi-vitrina__bloqueo" id="ayuda-no-editable">
+                     <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+                     <span>${motivoNoEditable}</span>
+                   </p>`
+                : ''
+            }
+            <fieldset ${editable ? '' : 'disabled aria-describedby="ayuda-no-editable"'} class="mi-vitrina__campos">
               <legend class="sr-only">Datos de la ficha</legend>
-              ${this.campos()}
+              ${this.campos(editable)}
             </fieldset>
             <div class="mi-vitrina__acciones">
               <button type="submit" class="btn btn--primary" ${editable ? '' : 'disabled'}>
                 <span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar
               </button>
               <button type="button" class="btn btn--secondary" id="btn-enviar"
-                      ${ficha && (estado === 'borrador' || estado === 'rechazada') ? '' : 'disabled'}
+                      ${puedeEnviar ? '' : 'disabled'}
                       aria-describedby="ayuda-enviar">
                 <span class="material-symbols-outlined" aria-hidden="true">send</span> Enviar a revisión
               </button>
@@ -174,11 +241,7 @@ export class MiVitrinaPage {
                   : ''
               }
             </div>
-            <p class="form-hint" id="ayuda-enviar">${
-              d.consentimiento_completo
-                ? 'Todo el equipo ya dio su consentimiento.'
-                : 'Para enviarla falta el consentimiento de al menos un integrante (abajo).'
-            } Guarda antes de enviar: se envía lo último guardado.</p>
+            <p class="form-hint" id="ayuda-enviar">${this.ayudaEnviar(estado, faltan)}</p>
           </form>
         </section>
 
@@ -203,37 +266,65 @@ export class MiVitrinaPage {
     this.pintarVistaPrevia();
   }
 
-  private campos(): string {
+  /** Texto bajo "Enviar a revisión": por qué no se puede todavía, o qué falta. */
+  private ayudaEnviar(estado: EstadoFicha, faltan: { nombre: string; es_yo: boolean }[]): string {
+    const d = this.datos!;
+    if (!d.ficha) return 'Guarda la ficha para poder enviarla a revisión.';
+    if (estado !== 'borrador' && estado !== 'rechazada') {
+      return estado === 'retirada'
+        ? 'Para volver a enviarla, edítala y guárdala: regresa a borrador.'
+        : 'Ya no está en borrador: no hay nada que enviar.';
+    }
+    if (faltan.length > 0) {
+      const nombres = faltan.map((i) => escapeHtml(i.nombre) + (i.es_yo ? ' (tú)' : ''));
+      return `Para enviarla falta el consentimiento de: ${listaDeNombres(nombres)}.`;
+    }
+    return 'Todo el equipo ya dio su consentimiento. Guarda antes de enviar: se envía lo último guardado.';
+  }
+
+  private campos(editable: boolean): string {
     const f = this.datos!.ficha;
     const d = this.datos!;
     const v = (s: string | null | undefined) => escapeHtml(s ?? '');
+    // Además del <fieldset disabled>, cada control lleva su propio disabled:
+    // así no depende de que el campo siga dentro del fieldset.
+    const dis = editable ? '' : 'disabled';
     const contador = (id: string, max: number, valor: string | null | undefined) =>
       `<span class="form-hint" id="${id}-contador">${(valor ?? '').length} de ${max} caracteres</span>`;
+    const campoError = (id: string) =>
+      `<span class="form-error hidden" id="${id}-error" role="alert"></span>`;
+    const enlace = (id: string, etiqueta: string, valor: string | null | undefined) => `
+      <div class="form-group">
+        <label class="form-label" for="${id}">${etiqueta} <span class="text-muted">(opcional, https://)</span></label>
+        <input id="${id}" type="url" class="form-control" maxlength="500" value="${v(valor)}" ${dis} />
+        ${campoError(id)}
+      </div>`;
     return `
       <div class="form-group">
         <label class="form-label" for="fi-nombre">Nombre del proyecto</label>
         <input id="fi-nombre" class="form-control" maxlength="200" required
-               value="${v(f?.nombre ?? d.proyecto.titulo)}" />
+               value="${v(f?.nombre ?? d.proyecto.titulo)}" ${dis} />
+        ${campoError('fi-nombre')}
         ${f?.slug_congelado ? '<span class="form-hint">El enlace público no cambia aunque edites el nombre.</span>' : ''}
       </div>
       <div class="form-group">
         <label class="form-label" for="fi-resumen">Resumen</label>
         <textarea id="fi-resumen" class="form-control" rows="3" maxlength="${MAX_RESUMEN}"
-                  aria-describedby="fi-resumen-contador">${v(f?.resumen ?? d.proyecto.descripcion)}</textarea>
+                  aria-describedby="fi-resumen-contador" ${dis}>${v(f?.resumen ?? d.proyecto.descripcion)}</textarea>
         ${contador('fi-resumen', MAX_RESUMEN, f?.resumen ?? d.proyecto.descripcion)}
       </div>
       <div class="form-group">
         <label class="form-label" for="fi-problema">¿Qué problema resuelve?</label>
-        <textarea id="fi-problema" class="form-control" rows="4" maxlength="${MAX_TEXTO}">${v(f?.problema)}</textarea>
+        <textarea id="fi-problema" class="form-control" rows="4" maxlength="${MAX_TEXTO}" ${dis}>${v(f?.problema)}</textarea>
       </div>
       <div class="form-group">
         <label class="form-label" for="fi-solucion">¿Cómo lo resuelve?</label>
-        <textarea id="fi-solucion" class="form-control" rows="4" maxlength="${MAX_TEXTO}">${v(f?.solucion)}</textarea>
+        <textarea id="fi-solucion" class="form-control" rows="4" maxlength="${MAX_TEXTO}" ${dis}>${v(f?.solucion)}</textarea>
       </div>
       <div class="form-evento__fila">
         <div class="form-group">
           <label class="form-label" for="fi-area">Área</label>
-          <select id="fi-area" class="form-control">
+          <select id="fi-area" class="form-control" ${dis}>
             <option value="">Elige un área</option>
             ${this.areas
               .map(
@@ -246,7 +337,7 @@ export class MiVitrinaPage {
         <div class="form-group">
           <label class="form-label" for="fi-ciclo">Ciclo</label>
           <input id="fi-ciclo" class="form-control" maxlength="5" placeholder="2026B"
-                 value="${v(f?.ciclo)}" aria-describedby="fi-ciclo-ayuda" />
+                 value="${v(f?.ciclo)}" aria-describedby="fi-ciclo-ayuda" ${dis} />
           <span class="form-hint" id="fi-ciclo-ayuda">Formato 2026A o 2026B.</span>
         </div>
       </div>
@@ -254,8 +345,8 @@ export class MiVitrinaPage {
         <label class="form-label" for="fi-tecnologia">Tecnologías</label>
         <div class="tecnologias-entrada">
           <input id="fi-tecnologia" class="form-control" list="lista-skills" autocomplete="off"
-                 aria-describedby="fi-tecnologia-ayuda" />
-          <button type="button" class="btn btn--secondary" id="btn-agregar-tecnologia">Agregar</button>
+                 aria-describedby="fi-tecnologia-ayuda" ${dis} />
+          <button type="button" class="btn btn--secondary" id="btn-agregar-tecnologia" ${dis}>Agregar</button>
         </div>
         <datalist id="lista-skills">
           ${this.skills.map((s) => `<option value="${escapeHtml(s.nombre)}"></option>`).join('')}
@@ -263,18 +354,9 @@ export class MiVitrinaPage {
         <span class="form-hint" id="fi-tecnologia-ayuda">Escribe y elige del catálogo. Máximo ${MAX_TECNOLOGIAS}.</span>
         <ul class="ficha__chips" id="tecnologias-elegidas" aria-label="Tecnologías elegidas"></ul>
       </div>
-      <div class="form-group">
-        <label class="form-label" for="fi-demo">Enlace a la demo <span class="text-muted">(opcional, https://)</span></label>
-        <input id="fi-demo" type="url" class="form-control" maxlength="500" value="${v(f?.demo_url)}" />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="fi-repo">Enlace al repositorio <span class="text-muted">(opcional, https://)</span></label>
-        <input id="fi-repo" type="url" class="form-control" maxlength="500" value="${v(f?.repo_url)}" />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="fi-video">Enlace al video <span class="text-muted">(opcional, https://)</span></label>
-        <input id="fi-video" type="url" class="form-control" maxlength="500" value="${v(f?.video_url)}" />
-      </div>`;
+      ${enlace('fi-demo', 'Enlace a la demo', f?.demo_url)}
+      ${enlace('fi-repo', 'Enlace al repositorio', f?.repo_url)}
+      ${enlace('fi-video', 'Enlace al video', f?.video_url)}`;
   }
 
   private consentimiento(): string {
@@ -387,6 +469,23 @@ export class MiVitrinaPage {
       void this.guardar();
     });
     form.addEventListener('input', () => this.pintarVistaPrevia());
+    // Un campo ya marcado con error se revisa mientras se corrige: el mensaje
+    // desaparece en cuanto el valor es válido.
+    for (const e of ENLACES) {
+      const input = c.querySelector(`#${e.id}`) as HTMLInputElement;
+      input.addEventListener('input', () => {
+        if (input.getAttribute('aria-invalid') !== 'true') return;
+        const mensaje = errorDeEnlace(input.value, e.nombre);
+        if (mensaje) this.marcarError(e.id, mensaje);
+        else this.limpiarError(e.id);
+      });
+    }
+    const nombre = c.querySelector('#fi-nombre') as HTMLInputElement;
+    nombre.addEventListener('input', () => {
+      if (nombre.getAttribute('aria-invalid') === 'true' && nombre.value.trim().length >= 3) {
+        this.limpiarError('fi-nombre');
+      }
+    });
     const resumen = c.querySelector('#fi-resumen') as HTMLTextAreaElement;
     resumen.addEventListener('input', () => {
       c.querySelector('#fi-resumen-contador')!.textContent =
@@ -520,18 +619,91 @@ export class MiVitrinaPage {
       return true;
     } catch (err) {
       if (boton) boton.disabled = false;
+      if (err instanceof ApiRequestError && err.code === 'ENLACE_INVALIDO') {
+        // El servidor dice cuál enlace falló ("El enlace de la demo…").
+        const campo = ENLACES.find((e) => err.message.includes(e.nombre));
+        if (campo) {
+          this.marcarError(campo.id, err.message);
+          (this.container.querySelector(`#${campo.id}`) as HTMLInputElement).focus();
+        }
+      }
       showToast(mensajeDeError(err), { type: 'error' });
+      if (err instanceof ApiRequestError && err.code && CODIGOS_DESFASADOS.has(err.code)) {
+        await this.resincronizar();
+      }
       return false;
     }
   }
 
-  private async guardar(): Promise<void> {
-    const entrada = this.leerFormulario();
-    if (entrada.nombre.length < 3) {
-      showToast('El nombre debe tener al menos 3 caracteres.', { type: 'error' });
-      (this.container.querySelector('#fi-nombre') as HTMLInputElement).focus();
+  /**
+   * La vista quedó vieja (otra sesión cambió la ficha): se vuelve a pedir y se
+   * pinta con el estado real; el foco va al cuadro de estado, que lo explica.
+   */
+  private async resincronizar(): Promise<void> {
+    try {
+      this.datos = await obtenerMiFicha();
+    } catch {
       return;
     }
+    this.tecnologias = this.datos.ficha?.tecnologias ?? [];
+    this.renderPagina();
+    this.container.querySelector<HTMLElement>('.ficha-estado')?.focus();
+  }
+
+  // ─── Errores junto al campo ──────────────────────────────────────────────
+
+  private marcarError(id: string, mensaje: string): void {
+    const input = this.container.querySelector(`#${id}`) as HTMLInputElement;
+    const error = this.container.querySelector(`#${id}-error`) as HTMLElement;
+    input.classList.add('is-invalid');
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', error.id);
+    error.textContent = mensaje;
+    error.classList.remove('hidden');
+  }
+
+  private limpiarError(id: string): void {
+    const input = this.container.querySelector(`#${id}`) as HTMLInputElement;
+    const error = this.container.querySelector(`#${id}-error`) as HTMLElement;
+    input.classList.remove('is-invalid');
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+
+  /** Valida nombre y enlaces; marca cada error junto a su campo y enfoca el primero. */
+  private validarFormulario(): boolean {
+    const valor = (id: string) =>
+      (this.container.querySelector(`#${id}`) as HTMLInputElement).value;
+    const errores: [string, string | null][] = [
+      [
+        'fi-nombre',
+        valor('fi-nombre').trim().length < 3 ? 'El nombre debe tener al menos 3 caracteres.' : null,
+      ],
+      ...ENLACES.map(
+        (e) => [e.id, errorDeEnlace(valor(e.id), e.nombre)] as [string, string | null],
+      ),
+    ];
+    let primero: string | null = null;
+    for (const [id, mensaje] of errores) {
+      if (mensaje) {
+        this.marcarError(id, mensaje);
+        primero ??= id;
+      } else {
+        this.limpiarError(id);
+      }
+    }
+    if (primero) (this.container.querySelector(`#${primero}`) as HTMLInputElement).focus();
+    return primero === null;
+  }
+
+  private async guardar(): Promise<void> {
+    if (!this.validarFormulario()) {
+      showToast('Revisa los campos marcados.', { type: 'error' });
+      return;
+    }
+    const entrada = this.leerFormulario();
     const boton = this.container.querySelector<HTMLButtonElement>('#form-ficha [type="submit"]');
     await this.accion(boton, () => guardarMiFicha(entrada), 'Ficha guardada.');
   }

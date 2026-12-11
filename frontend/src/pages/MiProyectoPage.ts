@@ -31,7 +31,7 @@ export class MiProyectoPage {
       this.buildView();
     } catch (err) {
       this.container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -127,11 +127,12 @@ export class MiProyectoPage {
       } else if (index < effectiveStateIndex || currentActualState === 'registrado') {
         // 'registrado' es el estado final: no queda ningún paso en curso
         cssClass = 'completed';
-        markerContent = '<span class="material-symbols-outlined">check</span>';
+        markerContent = '<span class="material-symbols-outlined" aria-hidden="true">check</span>';
       } else if (index === effectiveStateIndex) {
         if (currentActualState === 'correccion') {
           cssClass = 'alert';
-          markerContent = '<span class="material-symbols-outlined">warning</span>';
+          markerContent =
+            '<span class="material-symbols-outlined" aria-hidden="true">warning</span>';
         } else {
           cssClass = 'active';
           markerContent = '';
@@ -152,7 +153,7 @@ export class MiProyectoPage {
     if (currentActualState === 'correccion') {
       bannerHtml = `
         <div class="banner-alert mt-4">
-          <span class="material-symbols-outlined">error</span>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <div>El proyecto requiere correcciones antes de continuar. Revisa el historial de cambios para más detalle.</div>
         </div>
       `;
@@ -162,14 +163,14 @@ export class MiProyectoPage {
         : '';
       bannerHtml = `
         <div class="banner-alert banner-alert--success mt-4">
-          <span class="material-symbols-outlined">verified</span>
+          <span class="material-symbols-outlined" aria-hidden="true">verified</span>
           <div>Tu proyecto quedó registrado${folioText}. El protocolo ya no se puede modificar.</div>
         </div>
       `;
     } else if (currentActualState === 'cancelado') {
       bannerHtml = `
         <div class="banner-alert banner-alert--neutral mt-4">
-          <span class="material-symbols-outlined">info</span>
+          <span class="material-symbols-outlined" aria-hidden="true">info</span>
           <div>Este proyecto fue cancelado. Ya no es posible editarlo ni continuar el flujo.</div>
         </div>
       `;
@@ -269,13 +270,13 @@ export class MiProyectoPage {
       : 'Aún no se ha subido un protocolo.';
 
     const viewLink = hasDoc
-      ? `<button class="btn btn--ghost btn--sm mt-2" id="btn-view-document"><span class="material-symbols-outlined">description</span> Ver protocolo actual</button>`
+      ? `<button class="btn btn--ghost btn--sm mt-2" id="btn-view-document"><span class="material-symbols-outlined" aria-hidden="true">description</span> Ver protocolo actual</button>`
       : '';
 
     const dropzone = canUpload
       ? `
       <div class="dropzone" id="protocol-dropzone">
-        <span class="material-symbols-outlined">upload_file</span>
+        <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
         <p class="text-label mt-2">Arrastra tu protocolo PDF aquí o</p>
         <button class="btn btn--secondary btn--sm mt-2" id="btn-select-file">${hasDoc ? 'Reemplazar Archivo' : 'Seleccionar Archivo'}</button>
         <input type="file" id="file-input" accept="application/pdf" class="hidden">

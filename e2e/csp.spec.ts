@@ -77,6 +77,10 @@ test('la pagina de error cae al icono si la mascota no carga', async ({ page, in
   await page.route('**/mascota-error.jpeg', (route) => route.fulfill({ status: 404 }));
   await iniciarSesion('alumnaConProyecto');
   await page.goto('/#/no-existe');
+  // Las pruebas bloquean la fuente de iconos (fixtures.ts) y la app los oculta
+  // mientras no carga (issue #28); aqui se prueba el respaldo de la imagen,
+  // asi que se simula que la fuente si cargo.
+  await page.evaluate(() => document.documentElement.classList.add('iconos-listos'));
 
   await expect(page.locator('.error-state__img')).toBeHidden();
   await expect(page.locator('.error-state__icon')).toBeVisible();
