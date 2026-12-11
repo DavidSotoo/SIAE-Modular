@@ -671,22 +671,24 @@ textarea.form-control {
 }
 
 /* Agenda de proyectos: el nombre del proyecto se parte en líneas en vez de
-   empujar Horario y Sala fuera del modal. */
-.tabla-agenda th,
-.tabla-agenda td {
+   empujar Horario y Sala fuera del modal. Va con .table.tabla-agenda para
+   ganarle a ".table th { white-space: nowrap }", que está más abajo. */
+.table.tabla-agenda th,
+.table.tabla-agenda td {
   white-space: normal;
   vertical-align: middle;
 }
-.tabla-agenda th[scope='row'] {
+.table.tabla-agenda th[scope='row'] {
   min-width: 10rem;
+  overflow-wrap: anywhere;
 }
-.tabla-agenda td:first-child {
+.table.tabla-agenda td:first-child {
   width: 2.5rem;
 }
-.tabla-agenda input[type='datetime-local'] {
+.table.tabla-agenda input[type='datetime-local'] {
   min-width: 12.5rem;
 }
-.tabla-agenda input:not([type]) {
+.table.tabla-agenda input:not([type]) {
   min-width: 8rem;
 }
 /* En celular cada proyecto es una tarjeta: casilla y nombre arriba, horario
@@ -695,31 +697,32 @@ textarea.form-control {
   .modal--amplio {
     padding: var(--sp-5);
   }
-  .tabla-agenda thead {
+  .table.tabla-agenda thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
   }
-  .tabla-agenda,
-  .tabla-agenda tbody {
+  .table.tabla-agenda,
+  .table.tabla-agenda tbody {
     display: block;
   }
-  .tabla-agenda tr {
+  .table.tabla-agenda tr {
     display: grid;
-    grid-template-columns: 2.5rem 1fr;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
     padding: var(--sp-3) 0;
   }
-  .tabla-agenda th,
-  .tabla-agenda td {
+  .table.tabla-agenda th,
+  .table.tabla-agenda td {
     display: block;
+    min-width: 0;
     padding: var(--sp-1) var(--sp-2);
   }
-  .tabla-agenda td[data-columna] {
+  .table.tabla-agenda td[data-columna] {
     grid-column: 1 / -1;
   }
-  .tabla-agenda td[data-columna]::before {
+  .table.tabla-agenda td[data-columna]::before {
     content: attr(data-columna);
     display: block;
     font-size: var(--fs-label-sm);
@@ -727,8 +730,8 @@ textarea.form-control {
     color: var(--color-on-surface-variant);
     margin-bottom: var(--sp-1);
   }
-  .tabla-agenda input[type='datetime-local'],
-  .tabla-agenda input:not([type]) {
+  .table.tabla-agenda input[type='datetime-local'],
+  .table.tabla-agenda input:not([type]) {
     min-width: 0;
     width: 100%;
   }

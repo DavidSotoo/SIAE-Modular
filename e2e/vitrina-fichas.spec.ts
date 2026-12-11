@@ -294,6 +294,10 @@ async function agendaSinScrollLateral(page: Page): Promise<void> {
     .click();
   const modal = page.getByRole('dialog', { name: `Agenda de “${EVENTOS_E2E.proximo.titulo}”` });
   await expect(modal).toBeVisible();
+  // El nombre del proyecto se parte en líneas. Se revisa aparte porque que
+  // quepa o no depende de la fuente: en Windows cabía aunque no se partiera,
+  // y en el CI (Linux) se salía 29 px.
+  await expect(modal.getByRole('rowheader').first()).toHaveCSS('white-space', 'normal');
   const tabla = modal.getByRole('region', { name: 'Proyectos que se pueden agendar' });
   const desborde = await tabla.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(desborde, 'scroll horizontal en la tabla de la agenda').toBeLessThanOrEqual(0);
