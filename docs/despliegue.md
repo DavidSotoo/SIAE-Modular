@@ -330,23 +330,27 @@ respaldo en Neon). Aplicar con `psql -f` **sin** `--single-transaction`: el
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/010_vitrina_fichas.sql
 ```
 
-**3) Verificación posterior**
+**3) Verificación posterior** (solo lectura: en producción no se escribe nada,
+ni siquiera dentro de una transacción que se revierte; si alguien la corre sin
+el `BEGIN` o con autocommit, se quedaría una fila falsa)
 
 ```bash
 psql "$DATABASE_URL" -c "SELECT enum_range(NULL::entidad_auditoria);"   # {evento,media,ficha}
 psql "$DATABASE_URL" -c "SELECT to_tsvector('spanish', vitrina_unaccent('Gestión')) @@ websearch_to_tsquery('spanish', vitrina_unaccent('gestion'));"   # t
-psql "$DATABASE_URL" -c "SELECT to_regclass('consentimiento_eventos');"   # consentimiento_eventos (no vacío)
-psql "$DATABASE_URL" -c "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'consentimiento_eventos'::regclass AND NOT tgisinternal;"   # los dos triggers, tgenabled = O
-# El trigger bloquea el UPDATE. Con la tabla vacía un UPDATE no dispara triggers
-# de fila, así que se crea una ficha y un evento de verificación DENTRO de una
-# transacción que nunca se confirma: el UPDATE debe fallar y no queda nada
-# (solo se consumen un id_ficha y un id de las secuencias).
-psql "$DATABASE_URL" -c "BEGIN; WITH f AS (INSERT INTO vitrina_fichas (es_historico, slug, nombre) VALUES (true, 'verificacion-trigger-010', 'Verificación del trigger') RETURNING id_ficha) INSERT INTO consentimiento_eventos (id_usuario, id_ficha, accion, version_texto) SELECT (SELECT id FROM users ORDER BY id LIMIT 1), id_ficha, 'otorgado', 'verificacion' FROM f; UPDATE consentimiento_eventos SET version_texto = 'x' WHERE version_texto = 'verificacion'; ROLLBACK;"
-# Esperado: ERROR:  consentimiento_eventos es solo de inserción: … (UPDATE)
-psql "$DATABASE_URL" -c "SELECT count(*) FROM vitrina_fichas WHERE slug = 'verificacion-trigger-010';"   # 0
+psql "$DATABASE_URL" -c "SELECT to_regclass('public.consentimiento_eventos');"   # consentimiento_eventos (no NULL)
+psql "$DATABASE_URL" -c "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'public.consentimiento_eventos'::regclass AND NOT tgisinternal;"   # consentimiento_eventos_sin_cambios y consentimiento_eventos_sin_truncate, tgenabled = O en ambos
+psql "$DATABASE_URL" -c "SELECT 'public.consentimiento_eventos_inmutable()'::regprocedure;"   # consentimiento_eventos_inmutable() (si no existe, da error)
+psql "$DATABASE_URL" -c "SELECT enum_range(NULL::accion_consentimiento);"   # {otorgado,revocado}
 curl -s https://<backend>/api/public/fichas            # {"fichas":[],"pagina":1,...}
 curl -s https://<backend>/api/public/destacados        # []
 ```
+
+Que el trigger bloquea `UPDATE`, `DELETE` y `TRUNCATE` **no se prueba en
+producción**: ya lo prueba el CI contra la misma migración
+(`backend/tests/fichas-servicios.test.ts`, "UPDATE, DELETE y TRUNCATE directos
+sobre consentimiento_eventos fallan"). En producción basta con confirmar, con
+las consultas de arriba, que la tabla, los dos triggers (habilitados), la
+función y el enum existen.
 
 **Revertir:** `database/rollbacks/010_vitrina_fichas_down.sql`. **No borra
 datos por su cuenta**: si ya hay historial de consentimientos
