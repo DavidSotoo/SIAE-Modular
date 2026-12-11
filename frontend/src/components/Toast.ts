@@ -1,4 +1,6 @@
 ﻿// Toast component
+import { icono } from './Icono.js';
+
 export type ToastType = 'success' | 'error' | 'info';
 interface ToastOptions {
   type?: ToastType;
@@ -24,9 +26,8 @@ export function showToast(message: string, options: ToastOptions = {}): void {
   if (type === 'error') toast.setAttribute('role', 'alert');
   const titleHtml = title ? '<div class="toast__title">' + title + '</div>' : '';
   toast.innerHTML =
-    '<span class="toast__icon material-symbols-outlined">' +
-    ICONS[type] +
-    '</span><div class="toast__body">' +
+    icono(ICONS[type], 'toast__icon') +
+    '<div class="toast__body">' +
     titleHtml +
     '<div class="toast__msg">' +
     message +

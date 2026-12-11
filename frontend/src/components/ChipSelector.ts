@@ -128,7 +128,7 @@ export class ChipSelector {
       const empty = document.createElement('div');
       empty.className = 'cs-empty-state';
       empty.innerHTML =
-        '<span class="material-symbols-outlined">search_off</span>' +
+        '<span class="material-symbols-outlined" aria-hidden="true">search_off</span>' +
         '<div class="cs-empty-state__title">Sin resultados</div>' +
         '<div class="cs-empty-state__msg">' +
         (emptyLabel ?? 'No se encontraron opciones. Prueba con otro término.') +
@@ -147,7 +147,7 @@ export class ChipSelector {
         const createBtn = document.createElement('button');
         createBtn.type = 'button';
         createBtn.className = `cs-chip-available cs-chip-available--${cat}`;
-        createBtn.innerHTML = `<span class="material-symbols-outlined">add</span>Agregar "${escapeHtml(this.searchQuery)}"`;
+        createBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">add</span>Agregar "${escapeHtml(this.searchQuery)}"`;
         createBtn.addEventListener('click', async () => {
           createBtn.disabled = true;
           createBtn.innerHTML =
@@ -179,7 +179,8 @@ export class ChipSelector {
             this.render();
           } catch (err) {
             createBtn.disabled = false;
-            createBtn.innerHTML = '<span class="material-symbols-outlined">error</span>Error';
+            createBtn.innerHTML =
+              '<span class="material-symbols-outlined" aria-hidden="true">error</span>Error';
           }
         });
         availableZone.appendChild(createBtn);
@@ -237,7 +238,7 @@ export class ChipSelector {
     removeBtn.type = 'button';
     removeBtn.className = 'cs-chip-remove';
     removeBtn.setAttribute('aria-label', `Quitar ${item.label}`);
-    removeBtn.innerHTML = '<span class="material-symbols-outlined">close</span>';
+    removeBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
     removeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.selected.delete(item.id);
@@ -257,7 +258,9 @@ export class ChipSelector {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `cs-chip-available cs-chip-available--${cat}`;
-    btn.innerHTML = '<span class="material-symbols-outlined">add</span>' + escapeHtml(item.label);
+    btn.innerHTML =
+      '<span class="material-symbols-outlined" aria-hidden="true">add</span>' +
+      escapeHtml(item.label);
     btn.addEventListener('click', () => {
       this.selected.set(item.id, {
         id: item.id,
@@ -280,7 +283,8 @@ export class ChipSelector {
     if (isSelected) {
       btn.className = 'cs-chip-area-selected';
       btn.innerHTML =
-        '<span class="material-symbols-outlined">check</span>' + escapeHtml(item.label);
+        '<span class="material-symbols-outlined" aria-hidden="true">check</span>' +
+        escapeHtml(item.label);
       btn.setAttribute('aria-pressed', 'true');
       btn.addEventListener('click', () => {
         this.selected.delete(item.id);
@@ -322,7 +326,7 @@ export class ChipSelector {
   mountHeader(headerEl: HTMLElement, title: string): void {
     headerEl.className = 'cs-header';
     headerEl.innerHTML =
-      `<h3 class="text-title">${title}</h3>` +
+      `<h2 class="text-title">${title}</h2>` +
       `<div class="cs-search-wrap">` +
       `<label class="hidden" style="position:absolute;width:1px;height:1px;overflow:hidden" for="cs-search-${title}">Buscar ${title}</label>` +
       `<span class="material-symbols-outlined" aria-hidden="true">search</span>` +

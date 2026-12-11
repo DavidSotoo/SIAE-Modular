@@ -49,7 +49,7 @@ export class BuscarEquipoPage {
       this.buildLayout();
     } catch (err) {
       this.container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -58,7 +58,7 @@ export class BuscarEquipoPage {
   private buildLayout() {
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Buscar Equipo</h2>
+        <h1>Buscar Equipo</h1>
         <p>Explora alumnos para invitar o revisa tus solicitudes de equipo.</p>
       </div>
       <div class="tabs">
@@ -98,16 +98,16 @@ export class BuscarEquipoPage {
             </div>
           </div>
           <div class="form-group" style="flex: 0 0 auto;">
-            <button type="submit" class="btn btn--primary"><span class="material-symbols-outlined">search</span> Buscar</button>
+            <button type="submit" class="btn btn--primary"><span class="material-symbols-outlined" aria-hidden="true">search</span> Buscar</button>
           </div>
         </form>
         
         <div id="search-results-container"></div>
       </div>
       <div id="tab-solicitudes" class="tab-panel">
-        <h3 class="text-title mb-4">Recibidas</h3>
+        <h2 class="text-title mb-4">Recibidas</h2>
         <div id="req-recibidas" class="cards-grid mb-8"></div>
-        <h3 class="text-title mb-4">Enviadas</h3>
+        <h2 class="text-title mb-4">Enviadas</h2>
         <div id="req-enviadas" class="cards-grid"></div>
       </div>
     `;
@@ -160,7 +160,7 @@ export class BuscarEquipoPage {
           ? 'Con esos filtros solo apareces tú. Prueba con otros criterios de búsqueda.'
           : 'No se encontraron alumnos con esos filtros.';
         resultsContainer.innerHTML =
-          '<div class="state-empty"><span class="material-symbols-outlined">person_search</span><div class="state-empty__title">Sin resultados</div><div class="state-empty__msg">' +
+          '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">person_search</span><div class="state-empty__title">Sin resultados</div><div class="state-empty__msg">' +
           mensaje +
           '</div></div>';
         return;
@@ -217,7 +217,7 @@ export class BuscarEquipoPage {
         html =
           `
           <div class="info-box mb-6">
-            <span class="material-symbols-outlined">info</span>
+            <span class="material-symbols-outlined" aria-hidden="true">info</span>
             <div>No tienes un proyecto activo. <a href="#/proyecto" style="text-decoration: underline; font-weight: 500;">Crea uno aquí</a> para poder invitar compañeros.</div>
           </div>
         ` + html;
@@ -235,7 +235,7 @@ export class BuscarEquipoPage {
       });
     } catch (err) {
       resultsContainer.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }

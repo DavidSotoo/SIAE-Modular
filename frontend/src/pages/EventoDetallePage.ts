@@ -1,4 +1,5 @@
-// /eventos/:slug — detalle publico de un evento con su galeria de fotos.
+// /eventos/:slug — detalle publico de un evento con su agenda de proyectos
+// (solo fichas publicadas) y su galeria de fotos.
 // Cada foto se abre en un visor a pantalla completa (Lightbox) y tiene un
 // boton para solicitar su retiro, disponible tambien sin sesion.
 import { obtenerEventoPublico, solicitarRetiro } from '../services/vitrina.service.js';
@@ -10,7 +11,8 @@ import { showToast } from '../components/Toast.js';
 import { skeletonPerfil } from '../components/Skeleton.js';
 import { fijarMetadatos } from '../components/PublicHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
-import { formatearRangoEvento } from '../utils/fechas.js';
+import { formatearHora, formatearRangoEvento } from '../utils/fechas.js';
+import { hrefDeFicha } from '../components/TarjetaFicha.js';
 import {
   ETIQUETAS_TIPO_EVENTO,
   type EventoPublicoConGaleria,
@@ -112,6 +114,7 @@ export class EventoDetallePage {
           </dl>
         </header>
         ${e.descripcion ? `<p class="evento-detalle__descripcion">${escapeHtml(e.descripcion)}</p>` : ''}
+        ${this.agenda()}
 
         <section class="vitrina__seccion" aria-labelledby="titulo-galeria">
           <h2 id="titulo-galeria" class="vitrina__subtitulo">Galería</h2>
@@ -120,6 +123,35 @@ export class EventoDetallePage {
       </article>`;
 
     this.renderGaleria();
+  }
+
+  /** Proyectos que se presentan (solo fichas publicadas; lo filtra el backend). */
+  private agenda(): string {
+    const agenda = this.evento!.agenda;
+    if (agenda.length === 0) return '';
+    return `
+      <section class="vitrina__seccion" aria-labelledby="titulo-agenda">
+        <h2 id="titulo-agenda" class="vitrina__subtitulo">Proyectos que se presentan</h2>
+        <ul class="agenda" role="list">
+          ${agenda
+            .map(
+              (p) => `
+            <li class="agenda__item">
+              <div class="agenda__cuando">${
+                p.horario
+                  ? `<time datetime="${escapeHtml(p.horario)}">${formatearHora(p.horario)}</time>`
+                  : ''
+              }${p.sala ? `<span>${escapeHtml(p.sala)}</span>` : ''}</div>
+              <div>
+                <a href="${hrefDeFicha(p.slug)}" class="agenda__nombre">${escapeHtml(p.nombre)}</a>
+                ${p.resumen ? `<p class="text-muted">${escapeHtml(p.resumen)}</p>` : ''}
+              </div>
+            </li>`,
+            )
+            .join('')}
+        </ul>
+        <p><a href="/vitrina?evento=${encodeURIComponent(this.evento!.slug)}">Buscar estos proyectos en la vitrina</a></p>
+      </section>`;
   }
 
   private renderGaleria(): void {

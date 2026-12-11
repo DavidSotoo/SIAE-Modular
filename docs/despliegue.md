@@ -291,6 +291,83 @@ docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/m
 docker exec -i siae-modular-db-1 psql -U siae_admin -d siae_modular < database/seeds/002_vitrina_eventos.sql
 ```
 
+## 6 bis. Vitrina de proyectos (migración 010)
+
+Fichas públicas de proyectos, consentimiento del equipo, agenda de eventos y
+buscador sin acentos. **No trae variables de entorno nuevas** y reutiliza
+Cloudinary tal como quedó en la sección 6.
+
+**Historial de consentimientos.** La 010 también crea `consentimiento_eventos`
+(enum `accion_consentimiento`: `otorgado`, `revocado`). `consentimientos` es el
+estado vigente; cada vez que alguien otorga o revoca, el backend inserta un
+evento en la misma transacción. La tabla es **solo de inserción**: los triggers
+`consentimiento_eventos_sin_cambios` (`BEFORE UPDATE OR DELETE`, por fila) y
+`consentimiento_eventos_sin_truncate` (`BEFORE TRUNCATE`) lanzan
+_"consentimiento_eventos es solo de inserción…"_. Guarda lo mínimo: usuario,
+ficha, acción, versión del aviso y fecha (sin IP, user agent ni correo). Las FK
+son `ON DELETE RESTRICT`: no se puede borrar un usuario ni una ficha con
+historial. Solo la coordinación lo consulta, en
+`GET /api/admin/fichas/:id/consentimientos` y en _Fichas de la vitrina →
+Consentimientos_.
+
+**1) Verificar `unaccent` en la branch de Neon** (antes de migrar):
+
+```bash
+psql "$DATABASE_URL" -c "SELECT name, default_version FROM pg_available_extensions WHERE name = 'unaccent';"
+```
+
+Debe devolver una fila (Neon la ofrece en la versión 1.1). La migración hace
+`CREATE EXTENSION IF NOT EXISTS unaccent`, y el envoltorio
+`vitrina_unaccent()` califica el esquema y el diccionario
+(`public.unaccent('public.unaccent'::regdictionary, …)`), así que no depende del
+`search_path`.
+
+**2) Respaldo y migración** (igual que en la sección 7: primero la branch de
+respaldo en Neon). Aplicar con `psql -f` **sin** `--single-transaction`: el
+`ALTER TYPE … ADD VALUE 'ficha'` va antes del `BEGIN` del archivo a propósito.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/010_vitrina_fichas.sql
+```
+
+**3) Verificación posterior** (solo lectura: en producción no se escribe nada,
+ni siquiera dentro de una transacción que se revierte; si alguien la corre sin
+el `BEGIN` o con autocommit, se quedaría una fila falsa)
+
+```bash
+psql "$DATABASE_URL" -c "SELECT enum_range(NULL::entidad_auditoria);"   # {evento,media,ficha}
+psql "$DATABASE_URL" -c "SELECT to_tsvector('spanish', vitrina_unaccent('Gestión')) @@ websearch_to_tsquery('spanish', vitrina_unaccent('gestion'));"   # t
+psql "$DATABASE_URL" -c "SELECT to_regclass('public.consentimiento_eventos');"   # consentimiento_eventos (no NULL)
+psql "$DATABASE_URL" -c "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'public.consentimiento_eventos'::regclass AND NOT tgisinternal;"   # consentimiento_eventos_sin_cambios y consentimiento_eventos_sin_truncate, tgenabled = O en ambos
+psql "$DATABASE_URL" -c "SELECT 'public.consentimiento_eventos_inmutable()'::regprocedure;"   # consentimiento_eventos_inmutable() (si no existe, da error)
+psql "$DATABASE_URL" -c "SELECT enum_range(NULL::accion_consentimiento);"   # {otorgado,revocado}
+curl -s https://<backend>/api/public/fichas            # {"fichas":[],"pagina":1,...}
+curl -s https://<backend>/api/public/destacados        # []
+```
+
+Que el trigger bloquea `UPDATE`, `DELETE` y `TRUNCATE` **no se prueba en
+producción**: ya lo prueba el CI contra la misma migración
+(`backend/tests/fichas-servicios.test.ts`, "UPDATE, DELETE y TRUNCATE directos
+sobre consentimiento_eventos fallan"). En producción basta con confirmar, con
+las consultas de arriba, que la tabla, los dos triggers (habilitados), la
+función y el enum existen.
+
+**Revertir:** `database/rollbacks/010_vitrina_fichas_down.sql`. **No borra
+datos por su cuenta**: si ya hay historial de consentimientos
+(`consentimiento_eventos`), fichas, fotos de fichas o auditoría de fichas,
+aborta con un mensaje y hay que limpiarlas antes a mano (las fotos también en
+Cloudinary, carpeta `vitrina/fichas/`). No borra la extensión `unaccent`.
+
+En local, después de la 010: `database/seeds/003_vitrina_fichas.sql` siembra
+cuatro fichas `TEST-` (una histórica publicada sin nombres), con el evento
+`otorgado` de cada consentimiento sembrado. Es idempotente.
+
+Las pruebas (backend y e2e) borran su propio historial con
+`backend/tests/limpiezaHistorial.ts`, que apaga el trigger de filas dentro de
+una sola transacción. Ese helper se niega a correr con `NODE_ENV=production` o
+si el host de la base contiene `neon.tech`; nada en `backend/src` puede apagar
+el trigger.
+
 ## 7. Orden obligatorio de despliegue (todo PR)
 
 **Por qué:** el merge a `main` publica **solo** en producción, backend y

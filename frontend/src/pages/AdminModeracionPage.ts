@@ -8,6 +8,7 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTarjetas } from '../components/Skeleton.js';
+import { fijarTitulo } from '../components/PublicHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFechaHora } from '../utils/fechas.js';
 import type { AccionModeracion, FiltroModeracion, MediaModeracion } from '../types/vitrina.js';
@@ -30,10 +31,11 @@ export class AdminModeracionPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
+    fijarTitulo('Moderación de fotos');
     const ids = Object.keys(PESTANAS) as Pestana[];
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Moderación de fotos</h2>
+        <h1>Moderación de fotos</h1>
         <p>Revisa las fotos pendientes y las que alguien pidió retirar. Una foto retirada ya no se ve en el
         sitio público; puedes restaurarla o rechazarla. En “Retiro solicitado” están las solicitudes
         que llegaron cuando un evento recibió muchas en poco tiempo: esas fotos siguen visibles hasta que
@@ -124,11 +126,14 @@ export class AdminModeracionPage {
 
   private tarjeta(f: MediaModeracion): string {
     const alt = escapeHtml(f.texto_alt);
+    // Una foto es de un evento o de la ficha de un proyecto (Fase 2).
     const evento = f.evento_titulo
       ? f.evento_slug
         ? `<a href="/eventos/${encodeURIComponent(f.evento_slug)}">${escapeHtml(f.evento_titulo)}</a>`
         : escapeHtml(f.evento_titulo)
-      : '—';
+      : f.ficha_nombre
+        ? `Ficha: ${escapeHtml(f.ficha_nombre)}`
+        : '—';
     const esRetirada = f.estado === 'retirada';
     const enEspera = f.estado === 'aprobada' && !!f.retiro_solicitado_en;
     const conMotivo = esRetirada || enEspera;
@@ -157,7 +162,7 @@ export class AdminModeracionPage {
         <div class="moderacion__datos">
           <p class="moderacion__alt">${alt}</p>
           <dl class="moderacion__meta">
-            <div><dt>Evento</dt><dd>${evento}</dd></div>
+            <div><dt>${f.id_ficha ? 'Proyecto' : 'Evento'}</dt><dd>${evento}</dd></div>
             <div><dt>Subida por</dt><dd>${escapeHtml(f.subido_por_nombre ?? '—')}</dd></div>
             <div><dt>Fecha</dt><dd>${formatearFechaHora(conMotivo && f.fecha_retiro ? f.fecha_retiro : f.created_at)}</dd></div>
             ${
