@@ -65,7 +65,9 @@ Variables de entorno del proyecto:
 
 `CORS_ORIGINS` y `JWT_SECRET` son obligatorias: `app.ts` lanza un error al
 arrancar si faltan en producción, a propósito, para que no haya un despliegue
-silenciosamente inseguro.
+silenciosamente inseguro. `JWT_SECRET` además debe medir 32+ caracteres y no
+ser un valor de ejemplo; cómo generarlo y rotarlo, en la
+[sección 9](#9-jwt_secret-generarlo-rotarlo-y-cuándo).
 
 Comprobación:
 
@@ -434,6 +436,69 @@ la base `preview`, así que su limpieza de huérfanas se corre con la
 
 Las variables de Vercel solo llegan a los despliegues creados **después** de
 guardarlas: tras cambiarlas, redesplegar la vista previa.
+
+---
+
+## 9. `JWT_SECRET`: generarlo, rotarlo y cuándo
+
+`JWT_SECRET` firma las sesiones. Quien lo conozca puede fabricar una sesión
+válida de cualquier persona, incluida la coordinación. Por eso, con
+`NODE_ENV=production` (Production **y** Preview), el backend **no arranca** si
+el secreto:
+
+- falta o está vacío;
+- es un valor de ejemplo conocido del repositorio (`change_this_in_production`,
+  `secret`, `secreto_solo_para_e2e`, `secreto_solo_para_ci`… la lista está en
+  `backend/src/config/jwtSecret.ts`);
+- mide menos de 32 caracteres.
+
+El error dice cuál de las tres falla y nunca muestra el valor. Fuera de
+producción (local, CI, e2e) solo se escribe un aviso en el log, también sin el
+valor.
+
+### Generarlo y dónde ponerlo
+
+```bash
+openssl rand -base64 32   # 44 caracteres aleatorios
+```
+
+Va en Vercel → proyecto del backend → _Settings → Environment Variables_ →
+`JWT_SECRET`, con **un valor distinto** para Production y para Preview.
+
+- **Nunca** se reutiliza el de local (`backend/.env`) ni ningún valor que haya
+  pasado por un chat, un correo o un archivo.
+- **Nunca** se versiona: no va en `.env.example`, en la documentación ni en un
+  commit. `backend/.env` está en `.gitignore`.
+
+### Cómo rotarlo
+
+1. Generar un valor nuevo con `openssl rand -base64 32`.
+2. En Vercel, reemplazar `JWT_SECRET` (Production) por el nuevo valor y
+   guardar.
+3. Redesplegar el backend (_Deployments_ → el último de producción →
+   _Redeploy_): las variables solo llegan a los despliegues creados después de
+   guardarlas.
+4. Comprobar:
+
+   ```bash
+   curl https://<backend>.vercel.app/health   # {"status":"ok"}
+   ```
+
+   y luego un inicio de sesión con Google en el frontend. Si `/health` responde
+   500, ver los logs de la función: el error dice qué falla del secreto.
+
+**Efecto:** todas las sesiones abiertas se invalidan al instante. En su
+siguiente acción, a cada persona la app la lleva al inicio de sesión con el
+aviso de sesión expirada y vuelve a entrar con Google. No se pierden datos,
+pero sí lo que alguien estuviera escribiendo sin guardar, así que conviene
+rotarlo **fuera de horario** (salvo una filtración, que no espera).
+
+### Cuándo rotarlo
+
+- **De inmediato** si se filtró o hay sospecha (apareció en un log, un commit,
+  una captura, un chat).
+- Cuando alguien con acceso a las variables de Vercel **sale del equipo**.
+- **Cada semestre**, entre ciclos, aunque no haya pasado nada.
 
 ---
 
