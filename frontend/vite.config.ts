@@ -5,6 +5,7 @@
 //      Vercel, leidas de vercel.json (unica fuente).
 import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { resolverApiUrl } from './config/apiUrl.ts';
 
 interface ReglaDeCabeceras {
   source: string;
@@ -99,8 +100,12 @@ export default defineConfig(({ mode }) => {
   // fijan las pruebas e2e), igual que en el resto de Vite.
   const env = { ...loadEnv(mode, process.cwd()), ...process.env };
   const cabeceras = cabecerasDeVercel();
+  // En un Preview de Vercel es "/api" aunque VITE_API_URL diga otra cosa
+  // (config/apiUrl.ts). Se fija aqui para que bundle y CSP usen la misma.
+  const apiUrl = resolverApiUrl(env);
   return {
-    plugins: [cspPlugin(env.VITE_API_URL)],
+    plugins: [cspPlugin(apiUrl)],
+    define: apiUrl === undefined ? {} : { 'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl) },
     server: { headers: cabeceras },
     preview: { headers: cabeceras },
   };

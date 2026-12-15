@@ -30,6 +30,21 @@ export default tseslint.config(
     },
   },
 
+  // ─── Frontend del lado de Node ────────────────────────────────────────
+  // La función de Vercel (api/), la config de Vite y sus pruebas corren en
+  // Node, no en el navegador.
+  {
+    files: [
+      'frontend/api/**/*.ts',
+      'frontend/config/**/*.ts',
+      'frontend/tests/**/*.ts',
+      'frontend/vite.config.ts',
+    ],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+  },
+
   // ─── Ajustes comunes ──────────────────────────────────────────────────
   {
     files: ['**/*.ts'],

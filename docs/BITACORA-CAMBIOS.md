@@ -8,6 +8,85 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-15 — Los Preview de Vercel sirven para probar
+
+**Rama:** `fix/preview-vercel` (desde `main`)
+
+### Qué se identificó
+
+- El frontend de un Preview se compilaba con la `VITE_API_URL` de producción:
+  llamaba a `siae-modular.vercel.app`, CORS lo bloqueaba y `/vitrina` mostraba
+  "No pudimos cargar…". Además, si CORS lo hubiera dejado pasar, un Preview
+  habría leído y escrito la base de **producción**.
+- El backend del Preview tiene Vercel Authentication: fuera de una sesión de
+  Vercel responde con la pantalla de Vercel. Una llamada directa del frontend
+  no lleva esa sesión: la cookie es del dominio del frontend, y `vercel.app`
+  está en la Public Suffix List, así que sería una cookie de terceros (Safari
+  y Firefox la bloquean).
+- El login con Google no funciona en las URLs de Preview (Google no acepta
+  comodines en los orígenes autorizados).
+
+### Alternativas evaluadas
+
+- **Visitar antes el backend y usar `credentials: 'include'`:** depende de
+  cookies de terceros. Descartada.
+- **Apagar la protección del backend en Preview:** la base `preview` es una
+  copia de datos reales de producción, y el Preview corre código sin revisar;
+  un endpoint sin `auth` en un PR expondría datos de alumnos a cualquiera que
+  adivine la URL (los alias siguen un patrón). Descartada mientras la base no
+  esté anonimizada.
+- **CORS por regex en el backend para orígenes de Preview:** el sufijo del
+  equipo no es exclusivo (otro equipo podría tener un slug que termine igual)
+  y la regla no hace falta si la API va por el mismo origen. Descartada: menos
+  superficie, `CORS_ORIGINS` queda igual.
+- **Token de bypass en el frontend:** nunca. Quedaría en el bundle.
+
+### Qué se hizo
+
+- **`frontend/api/reenvio.ts`:** función de Vercel que solo existe con
+  `VERCEL_ENV=preview` (404 sin tocar el backend en cualquier otro entorno) y
+  reenvía `/api/*` al alias de rama del backend leído de
+  `VERCEL_RELATED_PROJECTS`. Entra al backend con el token OIDC de la función
+  (Trusted Sources). Lista blanca de cabeceras (`Content-Type`,
+  `Authorization`), sin `Set-Cookie` de vuelta, rutas validadas antes de
+  normalizar, tope de cuerpo igual al del backend y 10 s de tiempo límite.
+  El token nunca se registra ni vuelve al cliente.
+- **`frontend/config/apiUrl.ts` + `vite.config.ts`:** en Preview el bundle y la
+  CSP usan `/api` e ignoran `VITE_API_URL`; en producción, `VITE_API_URL` tal
+  cual.
+- **`frontend/vercel.json`:** `relatedProjects` con el backend y la regla
+  `/api/(.*)` → la función, antes del comodín de la SPA.
+- **Pruebas:** `frontend/tests/` con `node:test` (Vitest 5 exige Vite ≥ 6 y el
+  frontend está en Vite 5). Corren dentro de `npm run build`, que es el paso que
+  CI ya ejecuta para el frontend.
+- **Login en Preview:** documentado que no se prueba ahí (`docs/despliegue.md`,
+  sección 8). Sin atajos de login.
+
+### Verificación
+
+- 64 pruebas de `frontend/tests/`: entorno (404 en producción, desarrollo y sin
+  `VERCEL_ENV`), destino (alias reales recortados aceptados; hosts de otro
+  equipo, con sufijo extra, con puerto o de más de 63 caracteres rechazados;
+  búsqueda por ID y no por nombre; Host, X-Forwarded-Host y query ignorados),
+  20 rutas maliciosas con 400, cabeceras de ida y vuelta, topes de cuerpo
+  (con y sin Content-Length, y un PDF de 4 MB que sí pasa), 504 y 502 en
+  español, y el token ausente de logs, cuerpo y cabeceras en tres caminos de
+  error.
+- Build con `VERCEL_ENV=preview` y la `VITE_API_URL` de producción: el bundle
+  usa `"/api"`, no contiene `siae-modular.vercel.app` y la CSP queda con
+  `connect-src 'self' https://accounts.google.com/gsi/ https://api.cloudinary.com`.
+- Build con `VERCEL_ENV=production`: el bundle apunta exactamente a
+  `https://siae-modular.vercel.app/api` y la CSP lleva
+  `https://siae-modular.vercel.app` en `connect-src`, igual que antes.
+
+### Pendiente
+
+- Probarlo en el Preview del propio PR (lista de despliegue del PR).
+- Si algún día se quiere probar con sesión en un Preview: un alias fijo de
+  staging dado de alta en Google, o anonimizar la base `preview`.
+
+---
+
 ## 2026-12-03 — Hallazgos de la auditoría QA en producción (antes de la Fase 2)
 
 **Rama:** `fix/auditoria-fase1` (desde `main`)

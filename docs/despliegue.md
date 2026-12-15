@@ -80,9 +80,12 @@ curl https://<backend>.vercel.app/health   # {"status":"ok"}
 Otro proyecto sobre el mismo repositorio, con **Root Directory** en `frontend`.
 Vercel detecta Vite solo.
 
-| Variable       | Valor                              |
-| -------------- | ---------------------------------- |
-| `VITE_API_URL` | `https://<backend>.vercel.app/api` |
+| Variable       | Valor                              | Alcance             |
+| -------------- | ---------------------------------- | ------------------- |
+| `VITE_API_URL` | `https://<backend>.vercel.app/api` | **solo Production** |
+
+En Preview no se usa: ahí el frontend llama a `/api` en su propio origen (ver
+[sección 8](#la-api-en-preview-reenvío-por-el-mismo-origen)).
 
 **Esta variable es de _build time_, no de ejecución.** `frontend/vite.config.ts`
 la lee para meter el origen de la API en el `connect-src` de la Content Security
@@ -513,6 +516,94 @@ la base `preview`, así que su limpieza de huérfanas se corre con la
 
 Las variables de Vercel solo llegan a los despliegues creados **después** de
 guardarlas: tras cambiarlas, redesplegar la vista previa.
+
+### La API en Preview: reenvío por el mismo origen
+
+**Problema que resuelve:** el frontend de un Preview llamaba a la API de
+producción (CORS la bloqueaba, y `/vitrina` mostraba "No pudimos cargar…"), y
+el backend del Preview tiene Vercel Authentication, así que el navegador
+tampoco podía llamarlo directo: la cookie de sesión de Vercel es del dominio
+del frontend, y `vercel.app` cuenta cada subdominio como un sitio distinto.
+
+**Cómo queda:**
+
+```
+navegador ──/api/...──▶ frontend Preview ──▶ api/reenvio.ts ──OIDC──▶ backend Preview (misma rama)
+           (mismo origen, sesión de Vercel)                (Trusted Sources)
+```
+
+- Con `VERCEL_ENV=preview`, `vite.config.ts` compila el bundle con la API en
+  `/api` (mismo origen) e **ignora `VITE_API_URL`** (`frontend/config/apiUrl.ts`).
+  La CSP queda con `connect-src 'self'`, sin el origen de producción.
+- `frontend/vercel.json` manda `/api/*` a la función `frontend/api/reenvio.ts`.
+  Esta reenvía al **alias de rama del backend** que Vercel escribe en
+  `VERCEL_RELATED_PROJECTS` (por `relatedProjects` en el mismo `vercel.json`).
+  El destino nunca sale de la petición, y la función comprueba que sea un alias
+  `siae-modular-git-…-angelstoodelgado-8481s-projects.vercel.app`.
+- La función entra al backend con el token OIDC que Vercel le da en cada
+  petición. El backend la acepta por **Trusted Sources** (frontend, Preview →
+  Preview). No hay secreto compartido y nada de esto llega al navegador.
+- En producción la función responde **404 sin tocar el backend**: ahí el
+  frontend sigue llamando directo a `VITE_API_URL`, con el CORS de siempre.
+  `CORS_ORIGINS` y el backend no cambian.
+
+**Qué reenvía y qué no:**
+
+| Pasa al backend                                   | No pasa                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| método, cuerpo, `Content-Type`, `Authorization`   | `Cookie`, `Host`, `X-Forwarded-*`, hop-by-hop, cualquier otra cabecera          |
+| rutas que empiezan con `/api/` y su query         | rutas con `..`, `//`, `\`, `%2e`/`%2f`/`%5c`/`%25`/`%00`/`%3a`, `:` o `@` (400) |
+| cuerpos JSON ≤ 100 KB, otros ≤ 4,5 MB (PDF: 4 MB) | más grandes: 413                                                                |
+| respuesta del backend en ≤ 10 s                   | más lenta: 504 "La API de la vista previa tardó demasiado en responder"         |
+| cabeceras de la respuesta                         | `Set-Cookie`, hop-by-hop; una redirección del backend se convierte en 502       |
+
+Si `VERCEL_RELATED_PROJECTS` o el token OIDC faltan, responde 503 "La vista
+previa no está configurada para llegar a la API" y deja en los logs de la
+función **qué** falta (nunca el token).
+
+**Efectos que hay que saber:**
+
+- El backend del Preview ve todas las peticiones desde la IP de la función, no
+  la del navegador. El límite por IP (`limitadorGeneral`) y el hash de IP de
+  los retiros se comparten entre todos los que prueban ese Preview. En
+  producción no cambia nada.
+- Las fotos siguen subiendo directo del navegador a Cloudinary con la firma
+  que da el backend: no pasan por la función.
+- Ambos proyectos siguen con Vercel Authentication. Para abrir un Preview hay
+  que tener sesión de Vercel con acceso al equipo.
+
+**Configuración en Vercel (a mano, una vez):**
+
+1. Backend → _Settings → Deployment Protection → Trusted Sources → Vercel
+   Projects → Add_: el proyecto `siae-modular-front`, regla **Preview →
+   Preview**.
+2. Frontend → _Settings → Environment Variables_: `VITE_API_URL` **solo en
+   Production** (quitarla de Preview).
+3. Frontend → _Settings → Security_: _Secure Backend Access with OIDC
+   Federation_ encendido (viene así por defecto).
+4. Redesplegar el Preview del frontend.
+
+**Comprobar** en el Preview de la rama (con sesión de Vercel):
+
+- `/vitrina` carga datos de la base `preview`.
+- `https://<frontend-preview>/api/public/fichas` responde JSON del backend por
+  el mismo origen. En las DevTools, la pestaña _Network_ muestra las
+  peticiones a `/api/...` del propio dominio del frontend, ninguna a
+  `siae-modular.vercel.app`.
+- En producción, `https://siae-modular-front.vercel.app/api/public/fichas`
+  responde 404 (la función no existe fuera de Preview).
+
+### Login con Google en Preview: no se prueba ahí
+
+Google exige registrar cada origen exacto y no acepta comodines, y cada rama
+genera un dominio distinto. Por eso **el botón de Google no funciona en los
+Previews, a propósito**, y no existe ningún atajo de login para ellos.
+
+- Los flujos **con sesión** (alumno, asesor, coordinación) se prueban en
+  **local** y en las **pruebas e2e** (`npm run test:e2e`), que firman su
+  propia sesión contra una base desechable.
+- En el **Preview** se prueban solo las pantallas **públicas**: `/vitrina`,
+  las fichas, los eventos y la galería.
 
 ---
 
