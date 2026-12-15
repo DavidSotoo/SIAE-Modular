@@ -1,0 +1,19 @@
+{
+  // Código que corre en Node, no en el navegador: la función de Vercel
+  // (api/), la configuración de Vite y sus pruebas (node:test).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["api", "config", "tests", "vite.config.ts"]
+}

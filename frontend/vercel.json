@@ -1,7 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --include=dev",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "relatedProjects": ["prj_FHrNdJNxYFMlrBnCtxv1pXqodEJM"],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/reenvio" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
