@@ -197,8 +197,6 @@ describe('ruta', () => {
     '/api/../admin',
     '/api/x/../../etc',
     '/api/..',
-    '/api//evil.com/x',
-    '/api/x//y',
     '/api/x\\..\\y',
     '/api\\evil',
     '/api/%2e%2e/x',
@@ -217,6 +215,18 @@ describe('ruta', () => {
   ];
   for (const ruta of maliciosas) {
     test(`rechaza con 400: ${JSON.stringify(ruta)}`, () => {
+      const r = validarRuta(ruta);
+      assert.equal(r.ok, false);
+      assert.equal(!r.ok && r.status, 400);
+    });
+  }
+
+  // En Vercel la doble barra no llega a la función: la plataforma la colapsa
+  // antes (GET /api//public/fichas queda como /api/public/fichas en los
+  // Request Logs). Aquí solo se prueba el filtro con la ruta tal como
+  // llegaría si no estuviera normalizada.
+  for (const ruta of ['/api//public/fichas', '/api//evil.com/x', '/api/x//y']) {
+    test(`validarRuta, ruta sin normalizar con "//": 400 (${ruta})`, () => {
       const r = validarRuta(ruta);
       assert.equal(r.ok, false);
       assert.equal(!r.ok && r.status, 400);

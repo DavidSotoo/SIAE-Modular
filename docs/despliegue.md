@@ -80,11 +80,13 @@ curl https://<backend>.vercel.app/health   # {"status":"ok"}
 Otro proyecto sobre el mismo repositorio, con **Root Directory** en `frontend`.
 Vercel detecta Vite solo.
 
-| Variable       | Valor                              | Alcance             |
-| -------------- | ---------------------------------- | ------------------- |
-| `VITE_API_URL` | `https://<backend>.vercel.app/api` | **solo Production** |
+| Variable       | Valor                              |
+| -------------- | ---------------------------------- |
+| `VITE_API_URL` | `https://<backend>.vercel.app/api` |
 
-En Preview no se usa: ahí el frontend llama a `/api` en su propio origen (ver
+Es un Secret de solo escritura y se queda como está, también en Preview: para
+cambiar sus entornos habría que reescribir el valor. En Preview **se ignora**:
+ahí el frontend llama a `/api` en su propio origen (ver
 [sección 8](#la-api-en-preview-reenvío-por-el-mismo-origen)).
 
 **Esta variable es de _build time_, no de ejecución.** `frontend/vite.config.ts`
@@ -575,13 +577,14 @@ función **qué** falta (nunca el token).
 **Configuración en Vercel (a mano, una vez):**
 
 1. Backend → _Settings → Deployment Protection → Trusted Sources → Vercel
-   Projects → Add_: el proyecto `siae-modular-front`, regla **Preview →
+   Projects → Add_: el proyecto `siae-modular-front`, regla **solo Preview →
    Preview**.
-2. Frontend → _Settings → Environment Variables_: `VITE_API_URL` **solo en
-   Production** (quitarla de Preview).
-3. Frontend → _Settings → Security_: _Secure Backend Access with OIDC
+2. Frontend → _Settings → Security_: _Secure Backend Access with OIDC
    Federation_ encendido (viene así por defecto).
-4. Redesplegar el Preview del frontend.
+3. Redesplegar el Preview del frontend.
+
+`VITE_API_URL` no se toca: es un Secret de solo escritura y se queda en
+Production y Preview. El Preview la ignora y usa `/api`.
 
 **Comprobar** en el Preview de la rama (con sesión de Vercel):
 

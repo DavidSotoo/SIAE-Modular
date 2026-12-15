@@ -91,6 +91,9 @@ export function validarRuta(urlCruda: string): RutaValidada {
   const query = finRuta === -1 || sinOrigen[finRuta] === '#' ? '' : sinOrigen.slice(finRuta);
   const queryLimpia = query.split('#')[0] ?? '';
 
+  // Vercel colapsa "//" antes de invocar la función (visto en Request Logs),
+  // así que ese filtro es defensa en profundidad para rutas que lleguen sin
+  // normalizar.
   if (ruta.includes('..') || ruta.includes('//') || ruta.includes('\\')) {
     return { ok: false, status: 400, motivo: 'ruta con .., // o \\' };
   }
