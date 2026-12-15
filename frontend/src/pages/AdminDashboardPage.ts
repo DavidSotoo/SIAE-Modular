@@ -39,7 +39,7 @@ export class AdminDashboardPage {
       await this.buildLayout();
     } catch (err) {
       this.container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -58,7 +58,7 @@ export class AdminDashboardPage {
 
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Panel Administrativo</h2>
+        <h1>Panel Administrativo</h1>
         <p>Consulta todos los proyectos y folios del sistema, y expórtalos para reportes.</p>
       </div>
 
@@ -88,11 +88,11 @@ export class AdminDashboardPage {
           <input type="text" id="filter-search" class="form-control" placeholder="Ej. Sistema Integral, A001-26A...">
         </div>
         <div class="form-group" style="flex: 0 0 auto;">
-          <button type="submit" class="btn btn--primary"><span class="material-symbols-outlined">search</span> Filtrar</button>
+          <button type="submit" class="btn btn--primary"><span class="material-symbols-outlined" aria-hidden="true">search</span> Filtrar</button>
         </div>
         <div class="form-group" style="flex: 0 0 auto; display: flex; gap: var(--sp-2);">
-          <button type="button" class="btn btn--secondary btn--sm" id="btn-export-csv"><span class="material-symbols-outlined">download</span> CSV</button>
-          <button type="button" class="btn btn--secondary btn--sm" id="btn-export-xlsx"><span class="material-symbols-outlined">download</span> Excel</button>
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-export-csv"><span class="material-symbols-outlined" aria-hidden="true">download</span> CSV</button>
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-export-xlsx"><span class="material-symbols-outlined" aria-hidden="true">download</span> Excel</button>
         </div>
       </form>
 
@@ -130,7 +130,7 @@ export class AdminDashboardPage {
 
       if (projects.length === 0) {
         tableContainer.innerHTML =
-          '<div class="state-empty"><span class="material-symbols-outlined">folder_off</span><div class="state-empty__title">Sin resultados</div><div class="state-empty__msg">No hay proyectos que coincidan con los filtros.</div></div>';
+          '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">folder_off</span><div class="state-empty__title">Sin resultados</div><div class="state-empty__msg">No hay proyectos que coincidan con los filtros.</div></div>';
         return;
       }
 
@@ -162,7 +162,7 @@ export class AdminDashboardPage {
       });
     } catch (err) {
       tableContainer.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -256,7 +256,7 @@ export class AdminDashboardPage {
             ? `
           <hr class="divider">
           <div class="mb-4">
-            <button class="btn btn--primary btn--sm" id="btn-register"><span class="material-symbols-outlined">verified</span> Emitir folio y registrar</button>
+            <button class="btn btn--primary btn--sm" id="btn-register"><span class="material-symbols-outlined" aria-hidden="true">verified</span> Emitir folio y registrar</button>
           </div>
         `
             : ''
@@ -279,7 +279,7 @@ export class AdminDashboardPage {
         }
       });
     } catch (err) {
-      modal.bodyEl.innerHTML = `<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__msg">${mensajeDeError(err)}</div></div>`;
+      modal.bodyEl.innerHTML = `<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__msg">${mensajeDeError(err)}</div></div>`;
     }
   }
 

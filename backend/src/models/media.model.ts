@@ -54,6 +54,9 @@ export interface MediaModeracionRow {
   id_evento: number | null;
   evento_titulo: string | null;
   evento_slug: string | null;
+  id_ficha: number | null;
+  ficha_nombre: string | null;
+  ficha_slug: string | null;
   subido_por_nombre: string | null;
   retiro_solicitado_en: Date | null;
   /** Comentario de la ultima solicitud de retiro (motivo). */
@@ -72,9 +75,20 @@ export interface FotoPublicaRow {
   credito: string | null;
 }
 
+/** Una firma es de un evento o de una ficha (exactamente uno). */
 export interface FirmaConsumida {
-  id_evento: number;
+  id_evento: number | null;
+  id_ficha: number | null;
   tipo: TipoMedia;
+}
+
+export interface NuevaFirma {
+  publicId: string;
+  idEvento: number | null;
+  idFicha: number | null;
+  idUsuario: number;
+  tipo: TipoMedia;
+  expiraEn: Date;
 }
 
 export interface NuevaMedia {
@@ -86,7 +100,8 @@ export interface NuevaMedia {
   bytes: number;
   textoAlt: string;
   credito: string | null;
-  idEvento: number;
+  idEvento: number | null;
+  idFicha: number | null;
   estado: EstadoMedia;
   subidoPor: number;
 }
@@ -95,18 +110,23 @@ type Db = pg.PoolClient | pg.Pool;
 
 // ─── Firmas de subida ──────────────────────────────────────────────────────
 
-export async function insertarFirma(
-  publicId: string,
-  idEvento: number,
-  idUsuario: number,
-  tipo: TipoMedia,
-  expiraEn: Date,
-): Promise<void> {
+export async function insertarFirma(f: NuevaFirma): Promise<void> {
   await pool.query(
-    `INSERT INTO media_firmas (public_id, id_evento, id_usuario, tipo, expira_en)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [publicId, idEvento, idUsuario, tipo, expiraEn],
+    `INSERT INTO media_firmas (public_id, id_evento, id_ficha, id_usuario, tipo, expira_en)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [f.publicId, f.idEvento, f.idFicha, f.idUsuario, f.tipo, f.expiraEn],
   );
+}
+
+/** Lee la firma sin consumirla (para revisar de quien es y a donde va). */
+export async function obtenerFirma(
+  publicId: string,
+): Promise<(FirmaConsumida & { id_usuario: number }) | null> {
+  const res = await pool.query<FirmaConsumida & { id_usuario: number }>(
+    `SELECT id_evento, id_ficha, tipo, id_usuario FROM media_firmas WHERE public_id = $1`,
+    [publicId],
+  );
+  return res.rows[0] ?? null;
 }
 
 /**
@@ -125,7 +145,7 @@ export async function consumirFirma(
        AND id_usuario = $2
        AND usada_en IS NULL
        AND expira_en > now()
-     RETURNING id_evento, tipo`,
+     RETURNING id_evento, id_ficha, tipo`,
     [publicId, idUsuario],
   );
   return res.rows[0] ?? null;
@@ -163,6 +183,23 @@ export async function borrarFirmaHuerfana(publicId: string): Promise<boolean> {
 
 // ─── Media ─────────────────────────────────────────────────────────────────
 
+/**
+ * Fotos de una ficha que cuentan para su limite (todas menos las rechazadas),
+ * del tipo pedido: el limite es de 8 fotos mas 1 poster.
+ */
+export async function contarMediaActivaDeFicha(
+  idFicha: number,
+  tipo: TipoMedia,
+  db: Db = pool,
+): Promise<number> {
+  const res = await db.query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM media
+     WHERE id_ficha = $1 AND tipo = $2 AND estado <> 'rechazada'`,
+    [idFicha, tipo],
+  );
+  return res.rows[0].total;
+}
+
 /** Fotos que cuentan para el limite por evento: todas menos las rechazadas. */
 export async function contarMediaActivaDeEvento(idEvento: number, db: Db = pool): Promise<number> {
   const res = await db.query<{ total: number }>(
@@ -175,8 +212,9 @@ export async function contarMediaActivaDeEvento(idEvento: number, db: Db = pool)
 export async function insertarMedia(m: NuevaMedia, client: pg.PoolClient): Promise<MediaRow> {
   const res = await client.query<MediaRow>(
     `INSERT INTO media
-       (url, proveedor_id, tipo, ancho, alto, bytes, texto_alt, credito, id_evento, estado, subido_por)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       (url, proveedor_id, tipo, ancho, alto, bytes, texto_alt, credito, id_evento, id_ficha,
+        estado, subido_por)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING *`,
     [
       m.url,
@@ -188,6 +226,7 @@ export async function insertarMedia(m: NuevaMedia, client: pg.PoolClient): Promi
       m.textoAlt,
       m.credito,
       m.idEvento,
+      m.idFicha,
       m.estado,
       m.subidoPor,
     ],
@@ -258,6 +297,26 @@ export async function listarFotosAprobadasDeEvento(idEvento: number): Promise<Fo
   return res.rows;
 }
 
+/** Todas las fotos de una ficha (para su equipo y la coordinacion). */
+export async function listarMediaDeFicha(idFicha: number): Promise<MediaRow[]> {
+  const res = await pool.query<MediaRow>(
+    `SELECT * FROM media WHERE id_ficha = $1 ORDER BY (tipo = 'poster') DESC, created_at, id_media`,
+    [idFicha],
+  );
+  return res.rows;
+}
+
+export async function listarFotosAprobadasDeFicha(idFicha: number): Promise<FotoPublicaRow[]> {
+  const res = await pool.query<FotoPublicaRow>(
+    `SELECT id_media, url, tipo, ancho, alto, texto_alt, credito
+     FROM media
+     WHERE id_ficha = $1 AND estado = 'aprobada'
+     ORDER BY (tipo = 'poster') DESC, created_at, id_media`,
+    [idFicha],
+  );
+  return res.rows;
+}
+
 export async function listarMediaParaModeracion(
   filtro: FiltroModeracion,
 ): Promise<MediaModeracionRow[]> {
@@ -269,10 +328,12 @@ export async function listarMediaParaModeracion(
     `SELECT m.id_media, m.url, m.tipo, m.ancho, m.alto, m.texto_alt, m.credito, m.estado,
             m.created_at, m.id_evento, m.retiro_solicitado_en,
             e.titulo AS evento_titulo, e.slug AS evento_slug,
+            m.id_ficha, fi.nombre AS ficha_nombre, fi.slug AS ficha_slug,
             u.nombre AS subido_por_nombre,
             r.comentario AS motivo_retiro, r.fecha AS fecha_retiro
      FROM media m
      LEFT JOIN eventos e ON e.id_evento = m.id_evento
+     LEFT JOIN vitrina_fichas fi ON fi.id_ficha = m.id_ficha
      LEFT JOIN users u ON u.id = m.subido_por
      LEFT JOIN LATERAL (
        SELECT a.comentario, a.fecha

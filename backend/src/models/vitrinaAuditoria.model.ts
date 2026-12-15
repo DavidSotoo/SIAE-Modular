@@ -1,8 +1,8 @@
 import type pg from 'pg';
 import pool from '../config/db.js';
 
-/** Crecera en las fases 2 y 3 (ficha, votacion), igual que el enum en SQL. */
-export type EntidadAuditoria = 'evento' | 'media';
+/** Crecera en la fase 3 (votacion), igual que el enum en SQL. */
+export type EntidadAuditoria = 'evento' | 'media' | 'ficha';
 
 export interface RegistroAuditoria {
   id_auditoria: number;

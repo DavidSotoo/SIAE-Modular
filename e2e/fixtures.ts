@@ -30,6 +30,12 @@ export const test = base.extend<Fixtures & Opciones>({
     // no depender de la red y la pagina muestra su alternativa.
     await page.route(/accounts\.google\.com/, (route) => route.abort());
     await page.route(FOTO_ROTA, (route) => route.fulfill({ status: 404 }));
+    // Sin la fuente de iconos (issue #28): asi la auditoria es determinista y
+    // cubre el peor caso. Antes dependia de si la fuente alcanzaba a cargar
+    // (en el CI a veces no), y entonces axe leia la ligadura ("close",
+    // "light_mode") como texto visible. La app oculta los iconos hasta que la
+    // fuente carga (main.css, components/Icono.ts).
+    await page.route(/fonts\.gstatic\.com/, (route) => route.abort());
 
     // Cualquier violacion de la CSP hace fallar la prueba en la que ocurre:
     // asi, si una vista nueva vuelve a usar un script u onerror en linea, el

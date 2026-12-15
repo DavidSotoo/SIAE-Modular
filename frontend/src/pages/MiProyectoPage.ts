@@ -31,7 +31,7 @@ export class MiProyectoPage {
       this.buildView();
     } catch (err) {
       this.container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -41,7 +41,7 @@ export class MiProyectoPage {
     if (this.project === null) {
       this.container.innerHTML = `
         <div class="section-header">
-          <h2>Mi Proyecto</h2>
+          <h1>Mi Proyecto</h1>
           <p>No tienes un proyecto activo. Crea uno para poder buscar equipo y asesor.</p>
         </div>
         <div class="card card--md">
@@ -127,11 +127,12 @@ export class MiProyectoPage {
       } else if (index < effectiveStateIndex || currentActualState === 'registrado') {
         // 'registrado' es el estado final: no queda ningún paso en curso
         cssClass = 'completed';
-        markerContent = '<span class="material-symbols-outlined">check</span>';
+        markerContent = '<span class="material-symbols-outlined" aria-hidden="true">check</span>';
       } else if (index === effectiveStateIndex) {
         if (currentActualState === 'correccion') {
           cssClass = 'alert';
-          markerContent = '<span class="material-symbols-outlined">warning</span>';
+          markerContent =
+            '<span class="material-symbols-outlined" aria-hidden="true">warning</span>';
         } else {
           cssClass = 'active';
           markerContent = '';
@@ -152,7 +153,7 @@ export class MiProyectoPage {
     if (currentActualState === 'correccion') {
       bannerHtml = `
         <div class="banner-alert mt-4">
-          <span class="material-symbols-outlined">error</span>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <div>El proyecto requiere correcciones antes de continuar. Revisa el historial de cambios para más detalle.</div>
         </div>
       `;
@@ -162,14 +163,14 @@ export class MiProyectoPage {
         : '';
       bannerHtml = `
         <div class="banner-alert banner-alert--success mt-4">
-          <span class="material-symbols-outlined">verified</span>
+          <span class="material-symbols-outlined" aria-hidden="true">verified</span>
           <div>Tu proyecto quedó registrado${folioText}. El protocolo ya no se puede modificar.</div>
         </div>
       `;
     } else if (currentActualState === 'cancelado') {
       bannerHtml = `
         <div class="banner-alert banner-alert--neutral mt-4">
-          <span class="material-symbols-outlined">info</span>
+          <span class="material-symbols-outlined" aria-hidden="true">info</span>
           <div>Este proyecto fue cancelado. Ya no es posible editarlo ni continuar el flujo.</div>
         </div>
       `;
@@ -201,7 +202,7 @@ export class MiProyectoPage {
     this.container.innerHTML = `
       <div class="section-header" style="display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
-          <h2>Mi Proyecto</h2>
+          <h1>Mi Proyecto</h1>
           <p>Detalles de tu proyecto actual, asesor y estado del protocolo.</p>
         </div>
         ${folioBadge}
@@ -213,7 +214,7 @@ export class MiProyectoPage {
           <div style="display:flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem;">
             <div>
               <div class="text-label-sm">TÍTULO</div>
-              <h3 class="text-title">${escapeHtml(this.project.titulo)}</h3>
+              <h2 class="text-title">${escapeHtml(this.project.titulo)}</h2>
               ${this.project.descripcion ? `<p class="text-muted mt-2" style="white-space: pre-line; max-width: 70ch;">${escapeHtml(this.project.descripcion)}</p>` : ''}
             </div>
           </div>
@@ -227,12 +228,12 @@ export class MiProyectoPage {
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-6);">
           
           <div class="card card--md">
-            <h3 class="text-title mb-4">Equipo de Trabajo</h3>
+            <h2 class="text-title mb-4">Equipo de Trabajo</h2>
             <div>${membersHtml}</div>
           </div>
 
           <div class="card card--md">
-            <h3 class="text-title mb-4">Asesor / Mentor</h3>
+            <h2 class="text-title mb-4">Asesor / Mentor</h2>
             <div id="advisor-container">
               ${skeletonLineas(2)}
             </div>
@@ -240,7 +241,7 @@ export class MiProyectoPage {
         </div>
 
         <div class="card card--md">
-          <h3 class="text-title mb-4">Historial de Cambios</h3>
+          <h2 class="text-title mb-4">Historial de Cambios</h2>
           <div id="history-container">
             ${skeletonLineas(2)}
           </div>
@@ -269,13 +270,13 @@ export class MiProyectoPage {
       : 'Aún no se ha subido un protocolo.';
 
     const viewLink = hasDoc
-      ? `<button class="btn btn--ghost btn--sm mt-2" id="btn-view-document"><span class="material-symbols-outlined">description</span> Ver protocolo actual</button>`
+      ? `<button class="btn btn--ghost btn--sm mt-2" id="btn-view-document"><span class="material-symbols-outlined" aria-hidden="true">description</span> Ver protocolo actual</button>`
       : '';
 
     const dropzone = canUpload
       ? `
       <div class="dropzone" id="protocol-dropzone">
-        <span class="material-symbols-outlined">upload_file</span>
+        <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
         <p class="text-label mt-2">Arrastra tu protocolo PDF aquí o</p>
         <button class="btn btn--secondary btn--sm mt-2" id="btn-select-file">${hasDoc ? 'Reemplazar Archivo' : 'Seleccionar Archivo'}</button>
         <input type="file" id="file-input" accept="application/pdf" class="hidden">
@@ -291,7 +292,7 @@ export class MiProyectoPage {
     return `
       <hr class="divider">
       <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-        <h3 class="text-title" style="margin: 0;">Documentación Principal</h3>
+        <h2 class="text-title" style="margin: 0;">Documentación Principal</h2>
         ${viewLink}
       </div>
       ${dropzone}

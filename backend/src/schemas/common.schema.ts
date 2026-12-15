@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+// Los mensajes de validacion que genera zod (tipo equivocado, opcion
+// invalida...) salen en español en toda la API. Este modulo lo importan
+// todos los schemas, asi que se configura una sola vez al arrancar.
+z.config(z.locales.es());
+
 /** Id de base de datos: entero positivo, recibido como texto en la URL. */
 export const idEntero = z
   .string()

@@ -32,7 +32,7 @@ export function renderErrorState(
   container.innerHTML = `
     <div class="error-state">
       <img src="/mascota-error.jpeg" alt="" class="error-state__img" data-respaldo="siguiente" />
-      <span class="material-symbols-outlined error-state__icon hidden">${icon}</span>
+      <span class="material-symbols-outlined error-state__icon hidden" aria-hidden="true">${icon}</span>
       <div class="state-empty__title">${title}</div>
       <div class="state-empty__msg">${msg}</div>
       ${options.onRetry ? '<button type="button" class="btn btn--primary" id="error-state-retry">Reintentar</button>' : ''}

@@ -1,0 +1,966 @@
+// Fichas de proyecto (vitrina, Fase 2): edición por el equipo,
+// consentimiento de cada integrante, revisión del mentor y coordinación.
+//
+// Reglas:
+//   - Una ficha no histórica solo existe para un proyecto 'registrado'. El
+//     folio que se muestra es el que emitió la coordinación; aquí nunca se genera.
+//   - El equipo edita solo en borrador o rechazada.
+//   - Enviar a revisión y aprobar exigen el consentimiento vigente (versión
+//     actual del aviso) de todos los integrantes actuales.
+//   - Aprueba el mentor asignado (projects.id_mentor) o la coordinación.
+//   - Revocar con la ficha en revisión o publicada la regresa a borrador en la
+//     misma transacción, con la fila de la ficha bloqueada.
+// Toda transición queda en vitrina_auditoria (entidad 'ficha').
+import type pg from 'pg';
+import { withTransaction } from '../config/db.js';
+import {
+  actualizarDatosFicha,
+  bloquearFicha,
+  bloquearFichaDeProyecto,
+  cambiarDestacado,
+  cambiarEstadoFicha,
+  contarSkillsExistentes,
+  esIntegrante,
+  existeArea,
+  insertarFicha,
+  insertarHistorico,
+  listarEnRevision,
+  listarTodasLasFichas,
+  nombreDeArea,
+  obtenerFicha,
+  obtenerFichaDeProyecto,
+  obtenerProyectoDeFicha,
+  proyectoDeIntegrante,
+  reemplazarTecnologias,
+  slugsDeFichaParecidos,
+  tecnologiasDeFicha,
+  type CambioEstadoFicha,
+  type DatosFicha,
+  type EstadoFicha,
+  type FichaConProyectoRow,
+  type FichaRow,
+  type ProyectoDeFichaRow,
+  type TecnologiaRow,
+} from '../models/ficha.model.js';
+import {
+  historialDeConsentimientos,
+  integrantesConConsentimiento,
+  otorgarConsentimiento,
+  registrarEventoConsentimiento,
+  revocarConsentimiento,
+  type EventoConsentimientoRow,
+  type IntegranteConsentimientoRow,
+} from '../models/consentimiento.model.js';
+import {
+  agendaAdminDeEvento,
+  estadosDeFichas,
+  reemplazarAgenda,
+  type AgendaAdminRow,
+} from '../models/fichaPublica.model.js';
+import { bloquearEvento } from '../models/evento.model.js';
+import { listarMediaDeFicha, type MediaRow } from '../models/media.model.js';
+import {
+  historialDe,
+  insertarAuditoria,
+  type RegistroAuditoria,
+} from '../models/vitrinaAuditoria.model.js';
+import type { Rol } from '../models/user.model.js';
+import { asegurarTransicionFicha } from './vitrinaEstados.service.js';
+import { elegirSlugLibre, esChoqueDeSlug, generarSlugBase } from './slug.service.js';
+import { normalizarTexto, validarCiclo } from './vitrinaValidacion.service.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
+
+// ─── Constantes ────────────────────────────────────────────────────────────
+
+export const MAX_FOTOS_FICHA = 8;
+export const MAX_POSTERS_FICHA = 1;
+export const MAX_TECNOLOGIAS = 15;
+const MAX_RESUMEN = 600;
+const MAX_TEXTO_LARGO = 3000;
+const MAX_MOTIVO = 1000;
+const MAX_MOTIVO_DESTACADO = 300;
+const MAX_INTEGRANTES_TEXTO = 1000;
+const MAX_MENTOR_TEXTO = 200;
+const MAX_URL = 500;
+
+/** Estados en los que el equipo puede editar la ficha y subirle fotos. */
+const ESTADOS_EDITABLES: readonly EstadoFicha[] = ['borrador', 'rechazada'];
+
+/**
+ * Aviso de consentimiento. Si el texto cambia, sube la versión: los
+ * consentimientos de versiones anteriores dejan de contar para enviar o
+ * aprobar (las fichas ya publicadas siguen publicadas).
+ */
+export const AVISO_CONSENTIMIENTO = {
+  version: '2026-12-v1',
+  texto:
+    'Acepto que la ficha de mi proyecto modular se publique en la vitrina pública del CUCEI ' +
+    'con mi nombre completo, el contenido de la ficha y las fotos aprobadas por la ' +
+    'coordinación. No se publica mi correo ni mi código de alumno. Puedo revocar este ' +
+    'consentimiento cuando quiera: la ficha deja de ser pública de inmediato y vuelve a ' +
+    'borrador hasta que todo el equipo vuelva a aceptar y el mentor la apruebe otra vez.',
+} as const;
+
+let versionAvisoVigente: string = AVISO_CONSENTIMIENTO.version;
+
+export function versionAviso(): string {
+  return versionAvisoVigente;
+}
+
+/** Solo pruebas: simula un cambio en el texto del aviso. */
+export function fijarVersionAvisoParaPruebas(version: string | null): void {
+  versionAvisoVigente = version ?? AVISO_CONSENTIMIENTO.version;
+}
+
+// ─── Tipos de entrada y salida ─────────────────────────────────────────────
+
+export interface Actor {
+  id: number;
+  rol: Rol;
+}
+
+export interface EntradaFicha {
+  nombre: string;
+  resumen?: string | null;
+  problema?: string | null;
+  solucion?: string | null;
+  id_area?: number | null;
+  ciclo?: string | null;
+  demo_url?: string | null;
+  repo_url?: string | null;
+  video_url?: string | null;
+  tecnologias?: number[];
+}
+
+export interface EntradaHistorico extends EntradaFicha {
+  integrantes_texto?: string | null;
+  mentor_texto?: string | null;
+  historico_con_nombres: boolean;
+}
+
+export type AccionAdminFicha = 'retirar' | 'restaurar' | 'destacar' | 'quitar_destacado';
+
+export interface EntradaAgenda {
+  id_ficha: number;
+  horario?: string | null;
+  sala?: string | null;
+}
+
+/** Integrante tal como lo ve su equipo (sin ids ni correos). */
+export interface IntegranteVisible {
+  nombre: string;
+  es_lider: boolean;
+  es_yo: boolean;
+  vigente: boolean;
+  otorgado_en: string | null;
+}
+
+export interface FichaDeEquipo {
+  id_ficha: number;
+  slug: string;
+  nombre: string;
+  resumen: string | null;
+  problema: string | null;
+  solucion: string | null;
+  id_area: number | null;
+  area: string | null;
+  ciclo: string | null;
+  demo_url: string | null;
+  repo_url: string | null;
+  video_url: string | null;
+  estado_publicacion: EstadoFicha;
+  motivo_rechazo: string | null;
+  publicada_en: string | null;
+  slug_congelado: boolean;
+  tecnologias: TecnologiaRow[];
+}
+
+export interface MiFicha {
+  proyecto: {
+    titulo: string;
+    descripcion: string | null;
+    estado: string;
+    folio: string | null;
+    mentor: string | null;
+    puede_tener_ficha: boolean;
+  };
+  ficha: FichaDeEquipo | null;
+  integrantes: IntegranteVisible[];
+  consentimiento_completo: boolean;
+  aviso: { version: string; texto: string };
+  fotos: MediaRow[];
+  limites: { fotos: number; posters: number };
+}
+
+export interface FichaEnRevision {
+  id_ficha: number;
+  slug: string;
+  nombre: string;
+  resumen: string | null;
+  problema: string | null;
+  solucion: string | null;
+  ciclo: string | null;
+  area: string | null;
+  demo_url: string | null;
+  repo_url: string | null;
+  video_url: string | null;
+  proyecto_titulo: string | null;
+  folio: string | null;
+  mentor: string | null;
+  enviada_en: string;
+  integrantes: { nombre: string; vigente: boolean }[];
+  consentimiento_completo: boolean;
+  tecnologias: string[];
+  fotos_pendientes: number;
+}
+
+export interface FichaCoordinacion extends FichaConProyectoRow {
+  historial: RegistroAuditoria[];
+}
+
+// ─── Validación ────────────────────────────────────────────────────────────
+
+function textoAcotado(
+  valor: string | null | undefined,
+  max: number,
+  mensaje: string,
+  codigo: string,
+): string | null {
+  const t = normalizarTexto(valor);
+  if (t !== null && t.length > max) throw badRequest(mensaje, codigo);
+  return t;
+}
+
+const NOMBRES_ENLACE = {
+  demo_url: 'de la demo',
+  repo_url: 'del repositorio',
+  video_url: 'del video',
+} as const;
+
+/** Solo https, con dominio y sin usuario ni contraseña embebidos. */
+function validarEnlace(
+  valor: string | null | undefined,
+  campo: keyof typeof NOMBRES_ENLACE,
+): string | null {
+  const t = normalizarTexto(valor);
+  if (t === null) return null;
+  const mensaje = `El enlace ${NOMBRES_ENLACE[campo]} debe ser una dirección https:// válida`;
+  if (t.length > MAX_URL) throw badRequest(mensaje, 'ENLACE_INVALIDO');
+  let url: URL;
+  try {
+    url = new URL(t);
+  } catch {
+    throw badRequest(mensaje, 'ENLACE_INVALIDO');
+  }
+  if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) {
+    throw badRequest(mensaje, 'ENLACE_INVALIDO');
+  }
+  return url.toString();
+}
+
+async function validarDatos(
+  e: EntradaFicha,
+): Promise<{ datos: DatosFicha; tecnologias: number[] }> {
+  const nombre = e.nombre.trim();
+  if (nombre.length < 3 || nombre.length > 200) {
+    throw badRequest('El nombre debe tener entre 3 y 200 caracteres', 'NOMBRE_INVALIDO');
+  }
+  const resumen = textoAcotado(
+    e.resumen,
+    MAX_RESUMEN,
+    `El resumen no puede pasar de ${MAX_RESUMEN} caracteres`,
+    'RESUMEN_INVALIDO',
+  );
+  const problema = textoAcotado(
+    e.problema,
+    MAX_TEXTO_LARGO,
+    `El problema no puede pasar de ${MAX_TEXTO_LARGO} caracteres`,
+    'PROBLEMA_INVALIDO',
+  );
+  const solucion = textoAcotado(
+    e.solucion,
+    MAX_TEXTO_LARGO,
+    `La solución no puede pasar de ${MAX_TEXTO_LARGO} caracteres`,
+    'SOLUCION_INVALIDA',
+  );
+  const ciclo = normalizarTexto(e.ciclo) === null ? null : validarCiclo(e.ciclo ?? '');
+
+  const idArea = e.id_area ?? null;
+  if (idArea !== null && !(await existeArea(idArea))) {
+    throw badRequest('El área elegida no existe', 'AREA_INVALIDA');
+  }
+
+  const tecnologias = [...new Set(e.tecnologias ?? [])];
+  if (tecnologias.length > MAX_TECNOLOGIAS) {
+    throw badRequest(`Elige como máximo ${MAX_TECNOLOGIAS} tecnologías`, 'DEMASIADAS_TECNOLOGIAS');
+  }
+  if ((await contarSkillsExistentes(tecnologias)) !== tecnologias.length) {
+    throw badRequest('Alguna de las tecnologías elegidas no existe', 'TECNOLOGIA_INVALIDA');
+  }
+
+  return {
+    datos: {
+      nombre,
+      resumen,
+      problema,
+      solucion,
+      id_area: idArea,
+      ciclo,
+      demo_url: validarEnlace(e.demo_url, 'demo_url'),
+      repo_url: validarEnlace(e.repo_url, 'repo_url'),
+      video_url: validarEnlace(e.video_url, 'video_url'),
+    },
+    tecnologias,
+  };
+}
+
+/** Lo mínimo para que una ficha se pueda revisar y publicar. */
+function asegurarFichaCompleta(f: FichaRow): void {
+  const faltan: string[] = [];
+  if (!f.resumen) faltan.push('resumen');
+  if (!f.problema) faltan.push('problema');
+  if (!f.solucion) faltan.push('solución');
+  if (f.id_area === null) faltan.push('área');
+  if (!f.ciclo) faltan.push('ciclo');
+  if (faltan.length > 0) {
+    throw new AppError(
+      `Completa estos campos antes de enviar: ${faltan.join(', ')}`,
+      400,
+      'FICHA_INCOMPLETA',
+      { campos_faltantes: faltan },
+    );
+  }
+}
+
+// ─── Utilidades internas ───────────────────────────────────────────────────
+
+async function auditar(
+  idFicha: number,
+  de: EstadoFicha | null,
+  a: EstadoFicha,
+  idUsuario: number,
+  comentario: string | null,
+  client: pg.PoolClient,
+): Promise<void> {
+  await insertarAuditoria(
+    {
+      entidad: 'ficha',
+      idEntidad: idFicha,
+      estadoAnterior: de,
+      estadoNuevo: a,
+      idUsuario,
+      comentario,
+    },
+    client,
+  );
+}
+
+/** Valida la transición, la aplica y la audita. */
+async function transicionar(
+  ficha: FichaRow,
+  cambio: CambioEstadoFicha,
+  idUsuario: number,
+  comentario: string | null,
+  client: pg.PoolClient,
+): Promise<void> {
+  asegurarTransicionFicha(ficha.estado_publicacion, cambio.estado);
+  await cambiarEstadoFicha(ficha.id_ficha, cambio, client);
+  await auditar(
+    ficha.id_ficha,
+    ficha.estado_publicacion,
+    cambio.estado,
+    idUsuario,
+    comentario,
+    client,
+  );
+}
+
+/**
+ * Exige el consentimiento vigente de todos los integrantes actuales. Si falta
+ * alguno responde con sus nombres (sin correos ni ids).
+ */
+async function asegurarConsentimientoCompleto(
+  idProyecto: number,
+  idFicha: number,
+  client: pg.PoolClient,
+): Promise<void> {
+  const integrantes = await integrantesConConsentimiento(
+    idProyecto,
+    idFicha,
+    versionAviso(),
+    client,
+  );
+  const faltan = integrantes.filter((i) => !i.vigente).map((i) => i.nombre);
+  if (integrantes.length === 0 || faltan.length > 0) {
+    throw new AppError(
+      `Falta el consentimiento de: ${faltan.join(', ')}`,
+      409,
+      'CONSENTIMIENTO_INCOMPLETO',
+      { faltan },
+    );
+  }
+}
+
+async function proyectoDelAlumno(
+  idUsuario: number,
+  client?: pg.PoolClient,
+): Promise<ProyectoDeFichaRow> {
+  const proyecto = await proyectoDeIntegrante(idUsuario, client);
+  if (!proyecto) throw notFound('No perteneces a ningún proyecto', 'SIN_PROYECTO');
+  return proyecto;
+}
+
+function asegurarRegistrado(proyecto: ProyectoDeFichaRow): void {
+  if (proyecto.estado_actual !== 'registrado') {
+    throw conflict(
+      'Solo un proyecto en estado Registrado puede tener ficha en la vitrina',
+      'PROYECTO_NO_REGISTRADO',
+    );
+  }
+}
+
+function asegurarEditable(ficha: FichaRow): void {
+  if (!ESTADOS_EDITABLES.includes(ficha.estado_publicacion)) {
+    throw conflict(
+      'Solo puedes editar la ficha mientras está en borrador o rechazada',
+      'FICHA_NO_EDITABLE',
+    );
+  }
+}
+
+/** Slug nuevo mientras no se haya publicado nunca; después queda congelado. */
+async function slugPara(
+  ficha: FichaRow | null,
+  nombre: string,
+  client: pg.PoolClient,
+): Promise<string> {
+  if (ficha && (ficha.publicada_en !== null || ficha.nombre === nombre)) return ficha.slug;
+  const base = generarSlugBase(nombre, 'proyecto');
+  const ocupados = (await slugsDeFichaParecidos(base, client)).filter((s) => s !== ficha?.slug);
+  return elegirSlugLibre(base, ocupados);
+}
+
+/** Reintenta si dos altas simultáneas eligen el mismo slug. */
+async function conReintentoDeSlug<T>(fn: () => Promise<T>): Promise<T> {
+  for (let intento = 0; intento < 5; intento++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!esChoqueDeSlug(err, 'vitrina_fichas_slug_key')) throw err;
+    }
+  }
+  throw conflict('No se pudo generar un identificador único para la ficha, intenta de nuevo');
+}
+
+async function aFichaDeEquipo(f: FichaRow): Promise<FichaDeEquipo> {
+  const [tecnologias, area] = await Promise.all([
+    tecnologiasDeFicha(f.id_ficha),
+    nombreDeArea(f.id_area),
+  ]);
+  return {
+    id_ficha: f.id_ficha,
+    slug: f.slug,
+    nombre: f.nombre,
+    resumen: f.resumen,
+    problema: f.problema,
+    solucion: f.solucion,
+    id_area: f.id_area,
+    area,
+    ciclo: f.ciclo,
+    demo_url: f.demo_url,
+    repo_url: f.repo_url,
+    video_url: f.video_url,
+    estado_publicacion: f.estado_publicacion,
+    motivo_rechazo: f.motivo_rechazo,
+    publicada_en: f.publicada_en ? f.publicada_en.toISOString() : null,
+    slug_congelado: f.publicada_en !== null,
+    tecnologias,
+  };
+}
+
+function aIntegranteVisible(i: IntegranteConsentimientoRow, idYo: number): IntegranteVisible {
+  return {
+    nombre: i.nombre,
+    es_lider: i.es_lider,
+    es_yo: i.id_usuario === idYo,
+    vigente: i.vigente,
+    otorgado_en: i.vigente && i.otorgado_en ? i.otorgado_en.toISOString() : null,
+  };
+}
+
+// ─── Alumno: mi ficha ──────────────────────────────────────────────────────
+
+export async function obtenerMiFicha(idUsuario: number): Promise<MiFicha> {
+  const proyecto = await proyectoDelAlumno(idUsuario);
+  const ficha = await obtenerFichaDeProyecto(proyecto.id_proyecto);
+  const integrantes = await integrantesConConsentimiento(
+    proyecto.id_proyecto,
+    ficha?.id_ficha ?? null,
+    versionAviso(),
+  );
+  return {
+    proyecto: {
+      titulo: proyecto.titulo,
+      descripcion: proyecto.descripcion,
+      estado: proyecto.estado_actual,
+      folio: proyecto.codigo_folio,
+      mentor: proyecto.mentor_nombre,
+      puede_tener_ficha: proyecto.estado_actual === 'registrado',
+    },
+    ficha: ficha ? await aFichaDeEquipo(ficha) : null,
+    integrantes: integrantes.map((i) => aIntegranteVisible(i, idUsuario)),
+    consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
+    aviso: { version: versionAviso(), texto: AVISO_CONSENTIMIENTO.texto },
+    fotos: ficha ? await listarMediaDeFicha(ficha.id_ficha) : [],
+    limites: { fotos: MAX_FOTOS_FICHA, posters: MAX_POSTERS_FICHA },
+  };
+}
+
+/**
+ * Crea o actualiza la ficha del equipo. Solo en borrador o rechazada; una
+ * ficha retirada que se vuelve a editar regresa a borrador (queda auditado).
+ */
+export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): Promise<MiFicha> {
+  const { datos, tecnologias } = await validarDatos(entrada);
+
+  await conReintentoDeSlug(() =>
+    withTransaction(async (client) => {
+      const proyecto = await proyectoDelAlumno(idUsuario, client);
+      asegurarRegistrado(proyecto);
+      const actual = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
+      const slug = await slugPara(actual, datos.nombre, client);
+
+      if (!actual) {
+        const nueva = await insertarFicha(proyecto.id_proyecto, slug, datos, client);
+        await reemplazarTecnologias(nueva.id_ficha, tecnologias, client);
+        await auditar(
+          nueva.id_ficha,
+          null,
+          'borrador',
+          idUsuario,
+          'Ficha creada por el equipo',
+          client,
+        );
+        return;
+      }
+
+      if (actual.estado_publicacion === 'retirada') {
+        await transicionar(
+          actual,
+          { estado: 'borrador' },
+          idUsuario,
+          'El equipo retomó la ficha retirada',
+          client,
+        );
+      } else {
+        asegurarEditable(actual);
+      }
+      await actualizarDatosFicha(actual.id_ficha, slug, datos, client);
+      await reemplazarTecnologias(actual.id_ficha, tecnologias, client);
+    }),
+  );
+  return obtenerMiFicha(idUsuario);
+}
+
+/** borrador | rechazada -> en_revision, con la ficha completa y todo el equipo de acuerdo. */
+export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
+  await withTransaction(async (client) => {
+    const proyecto = await proyectoDelAlumno(idUsuario, client);
+    asegurarRegistrado(proyecto);
+    const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
+    if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
+    asegurarTransicionFicha(ficha.estado_publicacion, 'en_revision');
+    asegurarFichaCompleta(ficha);
+    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
+    await transicionar(
+      ficha,
+      { estado: 'en_revision', motivoRechazo: null },
+      idUsuario,
+      'Enviada a revisión por el equipo',
+      client,
+    );
+  });
+  return obtenerMiFicha(idUsuario);
+}
+
+/** El equipo quita su ficha del sitio público (o la retira antes de publicarla). */
+export async function retirarMiFicha(idUsuario: number, motivo?: string | null): Promise<MiFicha> {
+  const comentario = textoAcotado(
+    motivo,
+    MAX_MOTIVO,
+    `El motivo no puede pasar de ${MAX_MOTIVO} caracteres`,
+    'MOTIVO_INVALIDO',
+  );
+  await withTransaction(async (client) => {
+    const proyecto = await proyectoDelAlumno(idUsuario, client);
+    const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
+    if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
+    await transicionar(
+      ficha,
+      { estado: 'retirada' },
+      idUsuario,
+      comentario ? `Retirada por el equipo: ${comentario}` : 'Retirada por el equipo',
+      client,
+    );
+  });
+  return obtenerMiFicha(idUsuario);
+}
+
+/**
+ * Otorga (o renueva a la versión vigente) el consentimiento propio. La fila
+ * vigente y el evento del historial van en la misma transacción.
+ */
+export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
+  await withTransaction(async (client) => {
+    const proyecto = await proyectoDelAlumno(idUsuario, client);
+    const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
+    if (!ficha) {
+      throw notFound('Tu equipo todavía no tiene ficha: guárdala primero', 'SIN_FICHA');
+    }
+    const version = versionAviso();
+    await otorgarConsentimiento(idUsuario, ficha.id_ficha, version, client);
+    await registrarEventoConsentimiento(idUsuario, ficha.id_ficha, 'otorgado', version, client);
+  });
+  return obtenerMiFicha(idUsuario);
+}
+
+/**
+ * Revoca el consentimiento propio. Si la ficha estaba en revisión o
+ * publicada, vuelve a borrador en la misma transacción y deja de ser pública:
+ * el evento del historial, la fila vigente y la auditoría van juntos.
+ * La fila de la ficha se bloquea ANTES de tocar el consentimiento: una
+ * aprobación simultánea espera y, al leer de nuevo, ve la revocación.
+ */
+export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> {
+  await withTransaction(async (client) => {
+    const proyecto = await proyectoDelAlumno(idUsuario, client);
+    const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
+    if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
+    const versionRevocada = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
+    if (versionRevocada === null) {
+      throw conflict('No tenías un consentimiento activo para esta ficha', 'SIN_CONSENTIMIENTO');
+    }
+    await registrarEventoConsentimiento(
+      idUsuario,
+      ficha.id_ficha,
+      'revocado',
+      versionRevocada,
+      client,
+    );
+    if (ficha.estado_publicacion === 'en_revision' || ficha.estado_publicacion === 'publicada') {
+      await transicionar(
+        ficha,
+        { estado: 'borrador', aprobadaPor: null },
+        idUsuario,
+        'Un integrante revocó su consentimiento: la ficha deja de ser pública',
+        client,
+      );
+    }
+  });
+  return obtenerMiFicha(idUsuario);
+}
+
+// ─── Fotos de la ficha (las usa media.service) ─────────────────────────────
+
+/**
+ * Quién puede subir fotos a una ficha: la coordinación a cualquiera; un
+ * alumno solo a la de su equipo, y solo mientras se puede editar.
+ */
+export async function asegurarPuedeSubirAFicha(
+  idFicha: number,
+  actor: Actor,
+  client?: pg.PoolClient,
+): Promise<FichaRow> {
+  const ficha = client ? await bloquearFicha(idFicha, client) : await obtenerFicha(idFicha);
+  if (!ficha) throw notFound('Ficha no encontrada');
+  if (actor.rol === 'admin') return ficha;
+  if (actor.rol !== 'alumno' || ficha.id_proyecto === null) {
+    throw forbidden('Solo puedes subir fotos a la ficha de tu equipo');
+  }
+  if (!(await esIntegrante(actor.id, ficha.id_proyecto, client))) {
+    throw forbidden('Solo puedes subir fotos a la ficha de tu equipo');
+  }
+  asegurarEditable(ficha);
+  return ficha;
+}
+
+// ─── Mentor y coordinación: revisión ───────────────────────────────────────
+
+function asegurarPuedeRevisar(actor: Actor, proyecto: ProyectoDeFichaRow | null): void {
+  if (actor.rol === 'admin') return;
+  if (actor.rol === 'mentor' && proyecto && proyecto.id_mentor === actor.id) return;
+  throw forbidden(
+    'Solo el mentor asignado al proyecto o la coordinación pueden revisar esta ficha',
+  );
+}
+
+async function fichaParaRevisar(
+  idFicha: number,
+  actor: Actor,
+  client: pg.PoolClient,
+): Promise<{ ficha: FichaRow; proyecto: ProyectoDeFichaRow }> {
+  const ficha = await bloquearFicha(idFicha, client);
+  if (!ficha) throw notFound('Ficha no encontrada');
+  const proyecto =
+    ficha.id_proyecto === null ? null : await obtenerProyectoDeFicha(ficha.id_proyecto, client);
+  asegurarPuedeRevisar(actor, proyecto);
+  if (!proyecto) throw conflict('Los históricos no pasan por revisión', 'FICHA_HISTORICA');
+  return { ficha, proyecto };
+}
+
+export async function listarRevisiones(actor: Actor): Promise<FichaEnRevision[]> {
+  const filas = await listarEnRevision(actor.rol === 'admin' ? null : actor.id);
+  return Promise.all(
+    filas.map(async (f) => {
+      const [integrantes, tecnologias] = await Promise.all([
+        f.id_proyecto === null
+          ? Promise.resolve([])
+          : integrantesConConsentimiento(f.id_proyecto, f.id_ficha, versionAviso()),
+        tecnologiasDeFicha(f.id_ficha),
+      ]);
+      return {
+        id_ficha: f.id_ficha,
+        slug: f.slug,
+        nombre: f.nombre,
+        resumen: f.resumen,
+        problema: f.problema,
+        solucion: f.solucion,
+        ciclo: f.ciclo,
+        area: f.area_nombre,
+        demo_url: f.demo_url,
+        repo_url: f.repo_url,
+        video_url: f.video_url,
+        proyecto_titulo: f.proyecto_titulo,
+        folio: f.codigo_folio,
+        mentor: f.mentor_nombre,
+        enviada_en: f.updated_at.toISOString(),
+        integrantes: integrantes.map((i) => ({ nombre: i.nombre, vigente: i.vigente })),
+        consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
+        tecnologias: tecnologias.map((t) => t.nombre),
+        fotos_pendientes: f.fotos_pendientes,
+      };
+    }),
+  );
+}
+
+/** en_revision -> publicada. Vuelve a exigir el consentimiento completo. */
+export async function aprobarFicha(
+  idFicha: number,
+  actor: Actor,
+): Promise<{ id_ficha: number; estado: EstadoFicha; slug: string }> {
+  return withTransaction(async (client) => {
+    const { ficha, proyecto } = await fichaParaRevisar(idFicha, actor, client);
+    asegurarTransicionFicha(ficha.estado_publicacion, 'publicada');
+    asegurarRegistrado(proyecto);
+    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
+    await transicionar(
+      ficha,
+      { estado: 'publicada', aprobadaPor: actor.id, motivoRechazo: null, marcarPublicada: true },
+      actor.id,
+      actor.rol === 'admin' ? 'Aprobada por la coordinación' : 'Aprobada por el mentor',
+      client,
+    );
+    return { id_ficha: ficha.id_ficha, estado: 'publicada', slug: ficha.slug };
+  });
+}
+
+/** en_revision -> rechazada. El motivo es obligatorio y lo ve el equipo. */
+export async function rechazarFicha(
+  idFicha: number,
+  actor: Actor,
+  motivo: string | null | undefined,
+): Promise<{ id_ficha: number; estado: EstadoFicha }> {
+  const texto = normalizarTexto(motivo);
+  if (texto === null) {
+    throw badRequest(
+      'Escribe el motivo del rechazo para que el equipo sepa qué corregir',
+      'MOTIVO_REQUERIDO',
+    );
+  }
+  if (texto.length > MAX_MOTIVO) {
+    throw badRequest(`El motivo no puede pasar de ${MAX_MOTIVO} caracteres`, 'MOTIVO_INVALIDO');
+  }
+  return withTransaction(async (client) => {
+    const { ficha } = await fichaParaRevisar(idFicha, actor, client);
+    await transicionar(
+      ficha,
+      { estado: 'rechazada', motivoRechazo: texto },
+      actor.id,
+      texto,
+      client,
+    );
+    return { id_ficha: ficha.id_ficha, estado: 'rechazada' };
+  });
+}
+
+// ─── Coordinación ──────────────────────────────────────────────────────────
+
+export async function listarFichasCoordinacion(): Promise<FichaConProyectoRow[]> {
+  return listarTodasLasFichas();
+}
+
+export async function obtenerFichaCoordinacion(idFicha: number): Promise<FichaCoordinacion> {
+  const filas = await listarTodasLasFichas();
+  const ficha = filas.find((f) => f.id_ficha === idFicha);
+  if (!ficha) throw notFound('Ficha no encontrada');
+  return { ...ficha, historial: await historialDe('ficha', idFicha) };
+}
+
+/**
+ * Historial de consentimientos de una ficha para la coordinación: nombre,
+ * acción, versión y fecha. Sin correos. Incluye a exintegrantes.
+ */
+export async function historialConsentimientosCoordinacion(
+  idFicha: number,
+): Promise<EventoConsentimientoRow[]> {
+  if (!(await obtenerFicha(idFicha))) throw notFound('Ficha no encontrada');
+  return historialDeConsentimientos(idFicha);
+}
+
+/**
+ * Carga un proyecto histórico (anterior al sistema). Nace publicado. Los
+ * nombres de integrantes y mentor solo se muestran si historico_con_nombres.
+ */
+export async function crearHistorico(entrada: EntradaHistorico, actor: Actor): Promise<FichaRow> {
+  const { datos, tecnologias } = await validarDatos(entrada);
+  if (!datos.ciclo) throw badRequest('El ciclo es obligatorio en un histórico', 'CICLO_INVALIDO');
+  const historico = {
+    integrantes_texto: textoAcotado(
+      entrada.integrantes_texto,
+      MAX_INTEGRANTES_TEXTO,
+      `Los integrantes no pueden pasar de ${MAX_INTEGRANTES_TEXTO} caracteres`,
+      'INTEGRANTES_INVALIDOS',
+    ),
+    mentor_texto: textoAcotado(
+      entrada.mentor_texto,
+      MAX_MENTOR_TEXTO,
+      `El mentor no puede pasar de ${MAX_MENTOR_TEXTO} caracteres`,
+      'MENTOR_INVALIDO',
+    ),
+    historico_con_nombres: entrada.historico_con_nombres,
+  };
+
+  return conReintentoDeSlug(() =>
+    withTransaction(async (client) => {
+      const slug = await slugPara(null, datos.nombre, client);
+      const ficha = await insertarHistorico(slug, datos, historico, actor.id, client);
+      await reemplazarTecnologias(ficha.id_ficha, tecnologias, client);
+      await auditar(
+        ficha.id_ficha,
+        null,
+        'publicada',
+        actor.id,
+        historico.historico_con_nombres
+          ? 'Histórico cargado por la coordinación (con nombres)'
+          : 'Histórico cargado por la coordinación (sin nombres)',
+        client,
+      );
+      return ficha;
+    }),
+  );
+}
+
+/**
+ * Acciones de la coordinación sobre cualquier ficha: retirar, restaurar un
+ * histórico retirado, y marcar o quitar como destacada (solo publicadas).
+ */
+export async function accionCoordinacion(
+  idFicha: number,
+  accion: AccionAdminFicha,
+  comentario: string | null | undefined,
+  actor: Actor,
+): Promise<FichaRow> {
+  return withTransaction(async (client) => {
+    const ficha = await bloquearFicha(idFicha, client);
+    if (!ficha) throw notFound('Ficha no encontrada');
+
+    if (accion === 'retirar') {
+      const texto = textoAcotado(
+        comentario,
+        MAX_MOTIVO,
+        `El motivo no puede pasar de ${MAX_MOTIVO} caracteres`,
+        'MOTIVO_INVALIDO',
+      );
+      await transicionar(
+        ficha,
+        { estado: 'retirada' },
+        actor.id,
+        texto ? `Retirada por la coordinación: ${texto}` : 'Retirada por la coordinación',
+        client,
+      );
+    } else if (accion === 'restaurar') {
+      if (!ficha.es_historico) {
+        throw conflict(
+          'Solo los históricos se restauran; la ficha de un equipo se vuelve a enviar a revisión',
+          'SOLO_HISTORICOS',
+        );
+      }
+      await transicionar(
+        ficha,
+        { estado: 'publicada', marcarPublicada: true },
+        actor.id,
+        'Histórico restaurado por la coordinación',
+        client,
+      );
+    } else {
+      const destacar = accion === 'destacar';
+      if (destacar && ficha.estado_publicacion !== 'publicada') {
+        throw conflict('Solo se puede destacar una ficha publicada', 'FICHA_NO_PUBLICADA');
+      }
+      const motivo = textoAcotado(
+        comentario,
+        MAX_MOTIVO_DESTACADO,
+        `El motivo no puede pasar de ${MAX_MOTIVO_DESTACADO} caracteres`,
+        'MOTIVO_INVALIDO',
+      );
+      await cambiarDestacado(idFicha, destacar, motivo, client);
+    }
+    return (await obtenerFicha(idFicha, client))!;
+  });
+}
+
+/**
+ * Reemplaza la agenda de un evento. Solo fichas publicadas; el evento no
+ * puede estar archivado.
+ */
+export async function asignarAgenda(
+  idEvento: number,
+  entradas: readonly EntradaAgenda[],
+): Promise<AgendaAdminRow[]> {
+  const ids = entradas.map((e) => e.id_ficha);
+  if (new Set(ids).size !== ids.length) {
+    throw badRequest('Un proyecto aparece dos veces en la agenda', 'AGENDA_DUPLICADA');
+  }
+  const filas = entradas.map((e) => {
+    let horario: Date | null = null;
+    if (e.horario) {
+      horario = new Date(e.horario);
+      if (Number.isNaN(horario.getTime())) {
+        throw badRequest('El horario de un proyecto no es una fecha válida', 'FECHA_INVALIDA');
+      }
+    }
+    const sala = textoAcotado(
+      e.sala,
+      100,
+      'La sala no puede pasar de 100 caracteres',
+      'SALA_INVALIDA',
+    );
+    return { id_ficha: e.id_ficha, horario, sala };
+  });
+
+  return withTransaction(async (client) => {
+    const evento = await bloquearEvento(idEvento, client);
+    if (!evento) throw notFound('Evento no encontrado');
+    if (evento.estado === 'archivado') {
+      throw conflict('Un evento archivado ya no se puede editar', 'EVENTO_ARCHIVADO');
+    }
+    const estados = await estadosDeFichas(ids, client);
+    const inexistente = ids.find((id) => !estados.has(id));
+    if (inexistente !== undefined) throw notFound('Una de las fichas de la agenda no existe');
+    if (ids.some((id) => estados.get(id) !== 'publicada')) {
+      throw conflict('Solo se pueden agendar fichas publicadas', 'FICHA_NO_PUBLICADA');
+    }
+    await reemplazarAgenda(idEvento, filas, client);
+    return agendaAdminDeEvento(idEvento, client);
+  });
+}

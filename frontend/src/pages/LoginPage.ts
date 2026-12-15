@@ -308,7 +308,7 @@ export class LoginPage {
             <div class="login-google-area">
               ${this.htmlAviso()}
               <div id="google-domain-error" class="login-domain-error hidden">
-                <span class="material-symbols-outlined">error</span>
+                <span class="material-symbols-outlined" aria-hidden="true">error</span>
                 <span id="google-domain-error-text"></span>
               </div>
               <div id="google-signin-button" aria-busy="true">

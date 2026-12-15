@@ -24,17 +24,21 @@ import {
 } from '../models/media.model.js';
 import type { FotoPublicaRow, MediaRow } from '../models/media.model.js';
 import {
+  agendaAdminDeEvento,
+  agendaPublicaDeEvento,
+  type AgendaAdminRow,
+} from '../models/fichaPublica.model.js';
+import {
   historialDe,
   insertarAuditoria,
   type RegistroAuditoria,
 } from '../models/vitrinaAuditoria.model.js';
 import { asegurarTransicionEvento } from './vitrinaEstados.service.js';
+import { elegirSlugLibre, esChoqueDeSlug, generarSlugBase } from './slug.service.js';
+import { normalizarTexto, validarCiclo } from './vitrinaValidacion.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 
 export const EVENTOS_POR_PAGINA = 12;
-
-/** Ciclo escolar UdeG: año + A (enero-julio) o B (agosto-diciembre). */
-const FORMATO_CICLO = /^\d{4}[AB]$/;
 
 export interface EntradaEvento {
   titulo: string;
@@ -60,8 +64,18 @@ export interface EventoPublico {
   portada: { url: string; texto_alt: string } | null;
 }
 
+/** Proyecto en la agenda publica de un evento (solo fichas publicadas). */
+export interface ProyectoEnAgenda {
+  slug: string;
+  nombre: string;
+  resumen: string | null;
+  horario: string | null;
+  sala: string | null;
+}
+
 export interface EventoPublicoConGaleria extends EventoPublico {
   fotos: FotoPublicaRow[];
+  agenda: ProyectoEnAgenda[];
 }
 
 export interface PaginaEventosPublicos {
@@ -83,52 +97,27 @@ export interface DetalleEventoAdmin {
   evento: EventoRow;
   media: MediaRow[];
   historial: RegistroAuditoria[];
+  agenda: AgendaAdminRow[];
 }
 
 // ─── Slugs ─────────────────────────────────────────────────────────────────
 
-/** "Demo Day: Robótica 2026B" -> "demo-day-robotica-2026b" */
-export function generarSlugBase(titulo: string): string {
-  const slug = titulo
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80)
-    .replace(/-+$/, '');
-  return slug || 'evento';
-}
+// Viven en slug.service (los comparten las fichas); se reexportan para no
+// romper a quien ya los importaba de aqui.
+export { elegirSlugLibre, generarSlugBase };
 
-/** Primer slug libre: base, base-2, base-3... */
-export function elegirSlugLibre(base: string, ocupados: readonly string[]): string {
-  if (!ocupados.includes(base)) return base;
-  let n = 2;
-  while (ocupados.includes(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
-}
-
-function esChoqueDeSlug(err: unknown): boolean {
-  const e = err as { code?: string; constraint?: string };
-  return e.code === '23505' && e.constraint === 'eventos_slug_key';
+function esChoqueDeSlugEvento(err: unknown): boolean {
+  return esChoqueDeSlug(err, 'eventos_slug_key');
 }
 
 // ─── Validacion ────────────────────────────────────────────────────────────
-
-function normalizarTexto(valor: string | null | undefined): string | null {
-  const t = (valor ?? '').trim();
-  return t.length > 0 ? t : null;
-}
 
 function validarDatos(e: EntradaEvento): DatosEvento {
   const titulo = e.titulo.trim();
   if (titulo.length < 3 || titulo.length > 200) {
     throw badRequest('El título debe tener entre 3 y 200 caracteres', 'TITULO_INVALIDO');
   }
-  const ciclo = e.ciclo.trim().toUpperCase();
-  if (!FORMATO_CICLO.test(ciclo)) {
-    throw badRequest('El ciclo debe tener el formato 2026A o 2026B', 'CICLO_INVALIDO');
-  }
+  const ciclo = validarCiclo(e.ciclo);
   const inicio = new Date(e.inicio);
   const fin = new Date(e.fin);
   if (Number.isNaN(inicio.getTime()) || Number.isNaN(fin.getTime())) {
@@ -188,7 +177,7 @@ export async function crearEvento(entrada: EntradaEvento, idUsuario: number): Pr
         return evento;
       });
     } catch (err) {
-      if (!esChoqueDeSlug(err)) throw err;
+      if (!esChoqueDeSlugEvento(err)) throw err;
     }
   }
   throw conflict('No se pudo generar un identificador único para el evento, intenta de nuevo');
@@ -275,11 +264,12 @@ export function listarEventosCoordinacion(): Promise<EventoAdminRow[]> {
 export async function obtenerEventoCoordinacion(idEvento: number): Promise<DetalleEventoAdmin> {
   const evento = await obtenerEvento(idEvento);
   if (!evento) throw notFound('Evento no encontrado');
-  const [media, historial] = await Promise.all([
+  const [media, historial, agenda] = await Promise.all([
     listarMediaDeEvento(idEvento),
     historialDe('evento', idEvento),
+    agendaAdminDeEvento(idEvento),
   ]);
-  return { evento, media, historial };
+  return { evento, media, historial, agenda };
 }
 
 // ─── Publico ───────────────────────────────────────────────────────────────
@@ -324,6 +314,19 @@ export async function listarEventosPublicos(f: FiltrosPublicos): Promise<PaginaE
 export async function obtenerEventoPublico(slug: string): Promise<EventoPublicoConGaleria> {
   const fila = await obtenerEventoPublicadoPorSlug(slug);
   if (!fila) throw notFound('Evento no encontrado');
-  const fotos = await listarFotosAprobadasDeEvento(fila.id_evento);
-  return { ...aPublico(fila), fotos };
+  const [fotos, agenda] = await Promise.all([
+    listarFotosAprobadasDeEvento(fila.id_evento),
+    agendaPublicaDeEvento(fila.id_evento),
+  ]);
+  return {
+    ...aPublico(fila),
+    fotos,
+    agenda: agenda.map((p) => ({
+      slug: p.slug,
+      nombre: p.nombre,
+      resumen: p.resumen,
+      horario: p.horario ? p.horario.toISOString() : null,
+      sala: p.sala,
+    })),
+  };
 }

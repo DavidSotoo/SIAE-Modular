@@ -27,7 +27,6 @@ const ERROR_MESSAGES: Record<string, string> = {
 
   // Vitrina y Eventos
   FIRMA_INVALIDA: 'La autorización de subida venció o ya se usó. Vuelve a subir la foto.',
-  LIMITE_FOTOS: 'Este evento ya tiene el máximo de 40 fotos.',
   EVENTO_ARCHIVADO: 'El evento está archivado y ya no se puede modificar.',
   TRANSICION_INVALIDA:
     'Esa acción ya no aplica: alguien más cambió el estado. Actualiza la página.',
@@ -49,6 +48,39 @@ const ERROR_MESSAGES: Record<string, string> = {
   NOT_FOUND: 'El recurso solicitado no fue encontrado.',
   CONFLICT: 'Hubo un conflicto con el estado actual del recurso.',
 };
+
+/**
+ * Codigos cuyo mensaje del servidor ya es el que hay que mostrar: viene en
+ * español y trae el detalle (quiénes faltan por consentir, qué campos faltan,
+ * el límite de fotos de un evento o de una ficha...).
+ */
+const MENSAJE_DEL_SERVIDOR = new Set([
+  'VALIDATION_ERROR',
+  'LIMITE_FOTOS',
+  'CONSENTIMIENTO_INCOMPLETO',
+  'FICHA_INCOMPLETA',
+  'FICHA_NO_EDITABLE',
+  'FICHA_NO_PUBLICADA',
+  'FICHA_HISTORICA',
+  'PROYECTO_NO_REGISTRADO',
+  'SIN_PROYECTO',
+  'SIN_FICHA',
+  'SIN_CONSENTIMIENTO',
+  'SOLO_HISTORICOS',
+  'MOTIVO_REQUERIDO',
+  'MOTIVO_INVALIDO',
+  'ENLACE_INVALIDO',
+  'NOMBRE_INVALIDO',
+  'RESUMEN_INVALIDO',
+  'PROBLEMA_INVALIDO',
+  'SOLUCION_INVALIDA',
+  'AREA_INVALIDA',
+  'TECNOLOGIA_INVALIDA',
+  'DEMASIADAS_TECNOLOGIAS',
+  'AGENDA_DUPLICADA',
+  'SALA_INVALIDA',
+  'DESTINO_REQUERIDO',
+]);
 
 const GENERIC_SERVER_ERROR = 'Ocurrió un error en el servidor. Inténtalo más tarde.';
 const GENERIC_CLIENT_ERROR = 'Ocurrió un error inesperado. Verifica tu conexión.';
@@ -80,6 +112,9 @@ export function getErrorMessage(code?: ApiErrorCode, status?: number): string {
  * mensaje generico.
  */
 export function mensajeDeError(err: unknown): string {
-  if (err instanceof ApiRequestError) return getErrorMessage(err.code, err.status);
+  if (err instanceof ApiRequestError) {
+    if (err.code && MENSAJE_DEL_SERVIDOR.has(err.code) && err.message) return err.message;
+    return getErrorMessage(err.code, err.status);
+  }
   return GENERIC_CLIENT_ERROR;
 }

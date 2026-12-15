@@ -33,7 +33,7 @@ export class MentorDashboardPage {
       this.buildLayout();
     } catch (err) {
       this.container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -42,14 +42,14 @@ export class MentorDashboardPage {
   private buildLayout() {
     this.container.innerHTML = `
       <div class="section-header">
-        <h2>Panel de Asesor</h2>
+        <h1>Panel de Asesor</h1>
         <p>Revisa solicitudes de asesoría y da seguimiento a los protocolos de tus proyectos.</p>
       </div>
 
-      <h3 class="text-title mb-4">Solicitudes de Asesoría</h3>
+      <h2 class="text-title mb-4">Solicitudes de Asesoría</h2>
       <div id="requests-container" class="cards-grid mb-8"></div>
 
-      <h3 class="text-title mb-4">Mis Proyectos Asesorados</h3>
+      <h2 class="text-title mb-4">Mis Proyectos Asesorados</h2>
       <div id="projects-container"></div>
     `;
 
@@ -142,7 +142,7 @@ export class MentorDashboardPage {
 
       if (this.projects.length === 0) {
         container.innerHTML =
-          '<div class="state-empty"><span class="material-symbols-outlined">folder_off</span><div class="state-empty__title">Sin proyectos asignados</div><div class="state-empty__msg">Cuando aceptes una solicitud de asesoría, el proyecto aparecerá aquí.</div></div>';
+          '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">folder_off</span><div class="state-empty__title">Sin proyectos asignados</div><div class="state-empty__msg">Cuando aceptes una solicitud de asesoría, el proyecto aparecerá aquí.</div></div>';
         return;
       }
 
@@ -184,7 +184,7 @@ export class MentorDashboardPage {
       });
     } catch (err) {
       container.innerHTML =
-        '<div class="state-empty"><span class="material-symbols-outlined">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
+        '<div class="state-empty"><span class="material-symbols-outlined" aria-hidden="true">error</span><div class="state-empty__title">Error</div><div class="state-empty__msg">' +
         mensajeDeError(err) +
         '</div></div>';
     }
@@ -205,7 +205,7 @@ export class MentorDashboardPage {
     modal.open();
 
     const viewBtnHtml = project.tiene_pdf
-      ? '<button class="btn btn--ghost btn--sm" id="btn-view-protocol"><span class="material-symbols-outlined">description</span> Ver protocolo</button>'
+      ? '<button class="btn btn--ghost btn--sm" id="btn-view-protocol"><span class="material-symbols-outlined" aria-hidden="true">description</span> Ver protocolo</button>'
       : '<div class="text-muted">Aún no se ha subido un protocolo.</div>';
 
     const reviewActionsHtml = canReview
@@ -220,7 +220,7 @@ export class MentorDashboardPage {
 
     const validatedNoticeHtml =
       project.estado_actual === 'validado'
-        ? '<div class="banner-alert banner-alert--neutral mt-4"><span class="material-symbols-outlined">info</span><div>Ya aprobaste este protocolo. Falta que administración emita el folio oficial para registrarlo.</div></div>'
+        ? '<div class="banner-alert banner-alert--neutral mt-4"><span class="material-symbols-outlined" aria-hidden="true">info</span><div>Ya aprobaste este protocolo. Falta que administración emita el folio oficial para registrarlo.</div></div>'
         : '';
 
     modal.bodyEl.innerHTML = `

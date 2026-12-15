@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idEntero } from './common.schema.js';
 import { TIPOS_EVENTO } from '../models/evento.model.js';
 import { FILTROS_MODERACION, TIPOS_MEDIA } from '../models/media.model.js';
+import { FORMATO_CICLO, MENSAJE_CICLO } from '../services/vitrinaValidacion.service.js';
 
 /**
  * Igual que project.schema.ts: aqui solo forma y tamanos defensivos. Las
@@ -59,12 +60,19 @@ export const moderarBody = z.object({
   comentario: z.string().max(1000).nullish(),
 });
 
-export const firmaBody = z.object({
-  id_evento: z.number().int().positive(),
-  tipo_mime: z.string().max(100),
-  bytes: z.number().int().nonnegative(),
-  tipo: z.enum(TIPOS_MEDIA).optional(),
-});
+// Una foto va a un evento (solo coordinacion) o a una ficha (coordinacion o
+// el equipo dueño): exactamente uno de los dos.
+export const firmaBody = z
+  .object({
+    id_evento: z.number().int().positive().optional(),
+    id_ficha: z.number().int().positive().optional(),
+    tipo_mime: z.string().max(100),
+    bytes: z.number().int().nonnegative(),
+    tipo: z.enum(TIPOS_MEDIA).optional(),
+  })
+  .refine((b) => (b.id_evento === undefined) !== (b.id_ficha === undefined), {
+    message: 'Indica el evento o la ficha de la foto (solo uno)',
+  });
 
 export const registrarMediaBody = z.object({
   public_id: z.string().min(1).max(300),
@@ -74,4 +82,76 @@ export const registrarMediaBody = z.object({
 
 export const solicitarRetiroBody = z.object({
   motivo: z.string().max(5000).nullish(),
+});
+
+// ─── Fichas (Fase 2) ───────────────────────────────────────────────────────
+
+export const paramsIdFicha = z.object({ id: idEntero });
+
+const textoOpcional = (max: number) => z.string().max(max, 'excede el largo maximo').nullish();
+
+export const fichaBody = z.object({
+  nombre: z.string().max(500, 'excede el largo maximo'),
+  resumen: textoOpcional(5000),
+  problema: textoOpcional(10000),
+  solucion: textoOpcional(10000),
+  id_area: z.number().int().positive().nullish(),
+  ciclo: textoOpcional(10),
+  demo_url: textoOpcional(2000),
+  repo_url: textoOpcional(2000),
+  video_url: textoOpcional(2000),
+  tecnologias: z.array(z.number().int().positive()).max(50).optional(),
+});
+
+export const historicoBody = fichaBody.extend({
+  integrantes_texto: textoOpcional(5000),
+  mentor_texto: textoOpcional(1000),
+  historico_con_nombres: z.boolean(),
+});
+
+export const motivoBody = z.object({ motivo: textoOpcional(5000) });
+
+export const accionFichaBody = z.object({
+  accion: z.enum(['retirar', 'restaurar', 'destacar', 'quitar_destacado']),
+  comentario: textoOpcional(5000),
+});
+
+export const agendaBody = z.object({
+  proyectos: z
+    .array(
+      z.object({
+        id_ficha: z.number().int().positive(),
+        horario: fecha.nullish(),
+        sala: textoOpcional(300),
+      }),
+    )
+    .max(200, 'la agenda admite como máximo 200 proyectos'),
+});
+
+const idEnteroQuery = z
+  .string()
+  .regex(/^\d{1,9}$/, 'debe ser un número de catálogo válido')
+  .transform(Number)
+  .refine((n) => n >= 1, 'debe ser un número de catálogo válido');
+
+export const fichasPublicasQuery = z.object({
+  q: z.string().max(100, 'la búsqueda no puede pasar de 100 caracteres').optional(),
+  ciclo: z
+    .string()
+    .transform((c) => c.trim().toUpperCase())
+    .refine((c) => FORMATO_CICLO.test(c), MENSAJE_CICLO)
+    .optional(),
+  area: idEnteroQuery.optional(),
+  tecnologia: idEnteroQuery.optional(),
+  mentor: z.string().max(100, 'el nombre del mentor no puede pasar de 100 caracteres').optional(),
+  evento: z
+    .string()
+    .regex(/^[a-z0-9-]{1,120}$/, 'el evento no es válido')
+    .optional(),
+  destacados: z
+    .enum(['true', 'false', '1', '0'], 'destacados debe ser true o false')
+    .transform((v) => v === 'true' || v === '1')
+    .optional(),
+  orden: z.enum(['relevancia', 'reciente'], 'el orden debe ser relevancia o reciente').optional(),
+  page: pagina.optional(),
 });
