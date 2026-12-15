@@ -16,7 +16,11 @@ import adminRoutes from './routes/admin.routes.js';
 import vitrinaRoutes from './routes/vitrina.routes.js';
 import { obtenerStorage } from './storage/index.js';
 import { salDeIp } from './services/retiroLimites.service.js';
+import { validarJwtSecret } from './config/jwtSecret.js';
 
+// Falla al arrancar en produccion si JWT_SECRET falta, es un valor de ejemplo
+// o mide menos de 32 caracteres (issue #29); fuera de produccion solo avisa.
+validarJwtSecret();
 // Falla al arrancar (no en la primera subida) si el almacenamiento de fotos
 // esta mal configurado: en produccion exige Cloudinary con sus credenciales.
 obtenerStorage();
