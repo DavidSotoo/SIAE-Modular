@@ -16,11 +16,11 @@ import { FichaPublicaPage } from './pages/FichaPublicaPage.js';
 import { MiVitrinaPage } from './pages/MiVitrinaPage.js';
 import { RevisionesVitrinaPage } from './pages/RevisionesVitrinaPage.js';
 import { AdminFichasPage } from './pages/AdminFichasPage.js';
-import { renderPublicHeader } from './components/PublicHeader.js';
+import { fijarTitulo, renderPublicHeader } from './components/PublicHeader.js';
 import { renderErrorState } from './pages/ErrorStatePage.js';
 import { instalarRespaldoDeImagenes } from './utils/respaldoImagenes.js';
 import { vigilarFuenteDeIconos } from './components/Icono.js';
-import { inicioDeRol, rolRequerido } from './rutas.js';
+import { inicioDeRol, rolRequerido, tituloDeRuta } from './rutas.js';
 import { pedirInicioDeSesion, tokenVencido } from './services/sesion.js';
 import { cancelarPeticionesDeRuta } from './services/api.js';
 
@@ -69,6 +69,7 @@ function renderRutaPublica(ruta: RutaPublica): void {
   sidebarContainer.classList.add('hidden');
   sidebarContainer.innerHTML = '';
   topbarContainer.classList.remove('hidden');
+  topbarContainer.removeAttribute('role'); // el encabezado público trae su propio <header>
   renderPublicHeader(topbarContainer, Boolean(localStorage.getItem('siae_token')), ruta.seccion);
   cancelarPeticionesDeRuta();
   mainContent.innerHTML = '';
@@ -173,7 +174,9 @@ function handleRoute() {
     sidebarContainer.innerHTML = '';
     topbarContainer.classList.add('hidden');
     topbarContainer.innerHTML = '';
+    topbarContainer.removeAttribute('role');
     const vista = nuevaVista(mainContent);
+    fijarTitulo(tituloDeRuta('/login'));
     new LoginPage(vista).render();
     enfocarVista(vista, mainContent);
     return;
@@ -184,7 +187,9 @@ function handleRoute() {
     sidebarContainer.innerHTML = '';
     topbarContainer.classList.add('hidden');
     topbarContainer.innerHTML = '';
+    topbarContainer.removeAttribute('role');
     const vista = nuevaVista(mainContent);
+    fijarTitulo(tituloDeRuta('/completar-perfil'));
     new CompleteProfilePage(vista).render();
     enfocarVista(vista, mainContent);
     return;
@@ -204,8 +209,8 @@ function handleRoute() {
 }
 
 function renderVista(path: string, vista: HTMLElement): void {
-  // Titulo por defecto; las vistas que lo necesitan lo precisan al pintarse.
-  document.title = 'SIAE CUCEI';
+  // Toda vista interna lleva "<Vista> · SIAE CUCEI" (tabla en rutas.ts).
+  fijarTitulo(tituloDeRuta(path));
   if (path === '/perfil') new PerfilPage(vista).render();
   else if (path === '/equipo') new BuscarEquipoPage(vista).render();
   else if (path === '/proyecto') new MiProyectoPage(vista).render();

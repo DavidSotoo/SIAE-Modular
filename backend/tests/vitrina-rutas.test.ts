@@ -122,6 +122,7 @@ describe('RBAC de la vitrina', () => {
     ['put', '/api/admin/eventos/1', cuerpoEvento('TEST-No deberia editarse')],
     ['delete', '/api/admin/eventos/1'],
     ['post', '/api/admin/eventos/1/publicar'],
+    ['post', '/api/admin/eventos/1/eliminar'],
     ['get', '/api/admin/media?estado=pendiente'],
     ['patch', '/api/admin/media/1', { accion: 'aprobar' }],
   ];
@@ -493,5 +494,240 @@ describe('Limites de solicitudes de retiro (Postgres, encendidos en esta prueba)
       [[vieja, reciente]],
     );
     expect(quedan.rows.map((r) => r.ip_hash)).toEqual([reciente]);
+  });
+});
+
+describe('GET /public/eventos: ciclo y página', () => {
+  it('un ciclo inválido responde 400 en español, igual que /public/fichas', async () => {
+    for (const ruta of ['/api/public/eventos', '/api/public/fichas']) {
+      for (const ciclo of ['2026C', '26B', 'abcde', '2026BB', '2026B; DROP']) {
+        const res = await request(app).get(ruta).query({ ciclo });
+        expect(res.status, `${ruta}?ciclo=${ciclo}`).toBe(400);
+        expect(res.body.error).toContain('El ciclo debe tener el formato 2026A o 2026B');
+      }
+    }
+  });
+
+  it('un ciclo en minúsculas o con espacios se normaliza', async () => {
+    const res = await request(app).get('/api/public/eventos').query({ ciclo: ' 2026b ' });
+    expect(res.status).toBe(200);
+  });
+
+  it('una página que no es número responde 400 con un mensaje claro', async () => {
+    for (const page of ['abc', '0', '-1', '1.5', '1234567890']) {
+      const res = await request(app).get('/api/public/eventos').query({ page });
+      expect(res.status, `page=${page}`).toBe(400);
+      expect(res.body.error).toContain('la página debe ser un número entero mayor que 0');
+    }
+  });
+
+  it('una página mayor que la última, habiendo resultados, responde 404 y dice cuántas hay', async () => {
+    await crearEvento('TEST-Evento para paginar', true);
+    let probadas = 0;
+    for (const ruta of ['/api/public/eventos', '/api/public/fichas']) {
+      const primera = await request(app).get(ruta);
+      expect(primera.status).toBe(200);
+      if (primera.body.total === 0) continue; // sin resultados no hay última página que rebasar
+      probadas++;
+      const paginas = primera.body.total_paginas as number;
+      expect(
+        (
+          await request(app)
+            .get(ruta)
+            .query({ page: String(paginas) })
+        ).status,
+      ).toBe(200);
+      for (const page of [paginas + 1, 99999]) {
+        const res = await request(app)
+          .get(ruta)
+          .query({ page: String(page) });
+        expect(res.status, `${ruta}?page=${page}`).toBe(404);
+        expect(res.body.code).toBe('PAGINA_INEXISTENTE');
+        expect(res.body.error).toBe(
+          `La página ${page} no existe; hay ${paginas} ${paginas === 1 ? 'página' : 'páginas'}`,
+        );
+      }
+    }
+    expect(probadas).toBeGreaterThan(0);
+  });
+
+  it('sin resultados: 200 con la lista vacía y total_paginas = 1, en eventos y fichas', async () => {
+    // Ningún evento ni ficha es del ciclo 1990A: la consulta no trae nada.
+    for (const [ruta, lista] of [
+      ['/api/public/eventos', 'eventos'],
+      ['/api/public/fichas', 'fichas'],
+    ] as const) {
+      for (const page of ['1', '5']) {
+        const res = await request(app).get(ruta).query({ ciclo: '1990A', page });
+        expect(res.status, `${ruta}?page=${page}`).toBe(200);
+        expect(res.body[lista]).toEqual([]);
+        expect(res.body.total).toBe(0);
+        expect(res.body.total_paginas).toBe(1);
+      }
+    }
+  });
+});
+
+describe('Mensajes de validación en español en toda la API', () => {
+  // Palabras que delatan un mensaje de zod (u otro) sin traducir.
+  const INGLES =
+    /\b(Invalid|expected|received|Required|must|Too (big|small)|Unrecognized|characters|string|number|boolean|undefined|array|object|int)\b/;
+
+  const casos: [string, 'get' | 'post' | 'put' | 'patch', string, boolean, object | undefined][] = [
+    ['cuerpo vacío al crear evento', 'post', '/api/admin/eventos', true, {}],
+    [
+      'tipos equivocados al crear evento',
+      'post',
+      '/api/admin/eventos',
+      true,
+      { titulo: 5, tipo: 'congreso', ciclo: ['2026B'], inicio: 3, fin: true, id_portada: -1.5 },
+    ],
+    [
+      'agenda con tipos equivocados',
+      'put',
+      '/api/admin/eventos/1/proyectos',
+      true,
+      { proyectos: [{ id_ficha: 'x' }] },
+    ],
+    [
+      'moderación con acción desconocida',
+      'patch',
+      '/api/admin/media/1',
+      true,
+      { accion: 'borrar' },
+    ],
+    [
+      'firma con tipos equivocados',
+      'post',
+      '/api/media/firma',
+      true,
+      { id_evento: 'uno', bytes: -1 },
+    ],
+    ['id no numérico', 'get', '/api/admin/eventos/abc', true, undefined],
+    ['slug inválido', 'get', '/api/public/eventos/NO_VALIDO', false, undefined],
+    [
+      'query de fichas inválida',
+      'get',
+      '/api/public/fichas?area=abc&orden=x&destacados=talvez',
+      false,
+      undefined,
+    ],
+  ];
+
+  it.each(casos)('%s: 400 sin inglés', async (_nombre, metodo, ruta, conSesion, cuerpo) => {
+    let req = request(app)[metodo](ruta);
+    if (conSesion) req = req.set('Authorization', `Bearer ${admin}`);
+    const res = cuerpo ? await req.send(cuerpo) : await req;
+    expect(res.status).toBe(400);
+    expect(typeof res.body.error).toBe('string');
+    expect(res.body.error, res.body.error).not.toMatch(INGLES);
+  });
+});
+
+describe('Eliminar un evento que nunca se publicó', () => {
+  const eliminar = (id: number, token = admin) =>
+    request(app).post(`/api/admin/eventos/${id}/eliminar`).set('Authorization', `Bearer ${token}`);
+
+  async function filaDeLista(id: number) {
+    const lista = await request(app)
+      .get('/api/admin/eventos')
+      .set('Authorization', `Bearer ${admin}`);
+    return (lista.body as { id_evento: number; publicado_alguna_vez: boolean }[]).find(
+      (e) => e.id_evento === id,
+    );
+  }
+
+  it('un borrador se elimina con sus fotos, portada y firmas, y queda en la auditoría', async () => {
+    const ev = await crearEvento('TEST-Borrador para eliminar', false);
+    const foto = await subirFotoHttp(ev.id_evento, 'Foto de un borrador');
+    await pool.query(`UPDATE eventos SET id_portada = $2 WHERE id_evento = $1`, [
+      ev.id_evento,
+      foto.id_media,
+    ]);
+    expect((await filaDeLista(ev.id_evento))?.publicado_alguna_vez).toBe(false);
+
+    expect((await eliminar(ev.id_evento)).status).toBe(204);
+
+    await request(app)
+      .get(`/api/admin/eventos/${ev.id_evento}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(404);
+    const quedan = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM media WHERE id_evento = $1)::int AS media,
+              (SELECT COUNT(*) FROM media_firmas WHERE id_evento = $1)::int AS firmas`,
+      [ev.id_evento],
+    );
+    expect(quedan.rows[0]).toEqual({ media: 0, firmas: 0 });
+
+    const aud = await pool.query<{
+      estado_anterior: string;
+      estado_nuevo: string;
+      comentario: string;
+    }>(
+      `SELECT estado_anterior, estado_nuevo, comentario FROM vitrina_auditoria
+       WHERE entidad = 'evento' AND id_entidad = $1 ORDER BY id_auditoria DESC LIMIT 1`,
+      [ev.id_evento],
+    );
+    expect(aud.rows[0]).toMatchObject({ estado_anterior: 'borrador', estado_nuevo: 'eliminado' });
+    expect(aud.rows[0].comentario).toContain('TEST-Borrador para eliminar');
+  });
+
+  it('un borrador archivado sin publicarse también se elimina', async () => {
+    const ev = await crearEvento('TEST-Archivado sin publicar', false);
+    await request(app)
+      .delete(`/api/admin/eventos/${ev.id_evento}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect((await eliminar(ev.id_evento)).status).toBe(204);
+  });
+
+  it('un evento publicado, o publicado y luego archivado, responde 409 y no se toca', async () => {
+    const pub = await crearEvento('TEST-Publicado no se elimina', true);
+    const res = await eliminar(pub.id_evento);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('EVENTO_PUBLICADO_ANTES');
+
+    const arch = await crearEvento('TEST-Publicado y archivado', true);
+    await request(app)
+      .delete(`/api/admin/eventos/${arch.id_evento}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect((await eliminar(arch.id_evento)).status).toBe(409);
+
+    for (const id of [pub.id_evento, arch.id_evento]) {
+      expect((await filaDeLista(id))?.publicado_alguna_vez).toBe(true);
+      await request(app)
+        .get(`/api/admin/eventos/${id}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .expect(200);
+    }
+  });
+
+  it('basta una de las dos señales para negarse: estado publicado o auditoría de publicación', async () => {
+    // Estado publicado sin fila de auditoría (p. ej. un dato cargado a mano).
+    const sinAuditoria = await crearEvento('TEST-Publicado sin auditoria', false);
+    await pool.query(`UPDATE eventos SET estado = 'publicado' WHERE id_evento = $1`, [
+      sinAuditoria.id_evento,
+    ]);
+    expect((await eliminar(sinAuditoria.id_evento)).status).toBe(409);
+    expect((await filaDeLista(sinAuditoria.id_evento))?.publicado_alguna_vez).toBe(true);
+
+    // Borrador cuya auditoría dice que estuvo publicado.
+    const conAuditoria = await crearEvento('TEST-Borrador con auditoria de publicacion', false);
+    await pool.query(
+      `INSERT INTO vitrina_auditoria (entidad, id_entidad, estado_anterior, estado_nuevo, comentario)
+       VALUES ('evento', $1, 'borrador', 'publicado', 'TEST-publicación previa')`,
+      [conAuditoria.id_evento],
+    );
+    expect((await eliminar(conAuditoria.id_evento)).status).toBe(409);
+    expect((await filaDeLista(conAuditoria.id_evento))?.publicado_alguna_vez).toBe(true);
+  });
+
+  it('un evento que no existe responde 404; alumno y mentor 403; sin sesión 401', async () => {
+    expect((await eliminar(2147483000)).status).toBe(404);
+    const ev = await crearEvento('TEST-Solo coordinacion elimina', false);
+    expect((await eliminar(ev.id_evento, alumno)).status).toBe(403);
+    expect((await eliminar(ev.id_evento, mentor)).status).toBe(403);
+    await request(app).post(`/api/admin/eventos/${ev.id_evento}/eliminar`).expect(401);
   });
 });

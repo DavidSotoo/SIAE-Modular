@@ -58,7 +58,7 @@ export function skeletonTabla(filas = 4, columnas = 4): string {
   const anchos = ['70px', '80%', '90px', '60%', '50%'];
   const cabecera = Array.from(
     { length: columnas },
-    (_, i) => `<th>${linea(anchos[i % anchos.length], '10px')}</th>`,
+    (_, i) => `<th scope="col">${linea(anchos[i % anchos.length], '10px')}</th>`,
   ).join('');
   const cuerpo = Array.from(
     { length: filas },
@@ -68,6 +68,7 @@ export function skeletonTabla(filas = 4, columnas = 4): string {
 
   return envolver(`<div class="table-wrap">
     <table class="table">
+      <caption class="sr-only">Cargando tabla</caption>
       <thead><tr>${cabecera}</tr></thead>
       <tbody>${cuerpo}</tbody>
     </table>

@@ -147,14 +147,15 @@ export class MentorDashboardPage {
       }
 
       container.innerHTML = `
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de proyectos asesorados">
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-asesorados">
           <table class="table">
+            <caption id="caption-asesorados" class="sr-only">Proyectos que asesoras; elige uno para ver su detalle</caption>
             <thead>
               <tr>
-                <th>Folio</th>
-                <th>Título</th>
-                <th>Estado</th>
-                <th>Equipo</th>
+                <th scope="col">Folio</th>
+                <th scope="col">Título</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Equipo</th>
               </tr>
             </thead>
             <tbody>

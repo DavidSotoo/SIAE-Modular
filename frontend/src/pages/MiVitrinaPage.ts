@@ -16,7 +16,6 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonPerfil } from '../components/Skeleton.js';
-import { fijarTitulo } from '../components/PublicHeader.js';
 import { hrefDeFicha, tarjetaFicha } from '../components/TarjetaFicha.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFecha } from '../utils/fechas.js';
@@ -105,7 +104,6 @@ export class MiVitrinaPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
-    fijarTitulo('Mi vitrina');
     void this.cargar();
   }
 

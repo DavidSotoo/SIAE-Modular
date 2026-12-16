@@ -8,7 +8,6 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTarjetas } from '../components/Skeleton.js';
-import { fijarTitulo } from '../components/PublicHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFechaHora } from '../utils/fechas.js';
 import type { AccionModeracion, FiltroModeracion, MediaModeracion } from '../types/vitrina.js';
@@ -31,7 +30,6 @@ export class AdminModeracionPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
-    fijarTitulo('Moderación de fotos');
     const ids = Object.keys(PESTANAS) as Pestana[];
     this.container.innerHTML = `
       <div class="section-header">

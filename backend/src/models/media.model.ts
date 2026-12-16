@@ -181,7 +181,42 @@ export async function borrarFirmaHuerfana(publicId: string): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
+/**
+ * Borra las firmas de un evento que se va a eliminar y devuelve las que no
+ * llegaron a registrarse como foto: su archivo puede existir en el proveedor
+ * y hay que borrarlo también.
+ */
+export async function borrarFirmasDeEvento(
+  idEvento: number,
+  client: pg.PoolClient,
+): Promise<string[]> {
+  const res = await client.query<{ public_id: string; registrada: boolean }>(
+    `DELETE FROM media_firmas f WHERE f.id_evento = $1
+     RETURNING f.public_id,
+               EXISTS (SELECT 1 FROM media m WHERE m.proveedor_id = f.public_id) AS registrada`,
+    [idEvento],
+  );
+  return res.rows.filter((r) => !r.registrada).map((r) => r.public_id);
+}
+
 // ─── Media ─────────────────────────────────────────────────────────────────
+
+/**
+ * Borra todas las fotos de un evento que se va a eliminar (antes, quitar la
+ * portada) y devuelve los identificadores en el proveedor para borrar los
+ * archivos después de confirmar la transacción.
+ */
+export async function borrarMediaDeEvento(
+  idEvento: number,
+  client: pg.PoolClient,
+): Promise<string[]> {
+  await client.query(`UPDATE eventos SET id_portada = NULL WHERE id_evento = $1`, [idEvento]);
+  const res = await client.query<{ proveedor_id: string | null }>(
+    `DELETE FROM media WHERE id_evento = $1 RETURNING proveedor_id`,
+    [idEvento],
+  );
+  return res.rows.map((r) => r.proveedor_id).filter((id): id is string => id !== null);
+}
 
 /**
  * Fotos de una ficha que cuentan para su limite (todas menos las rechazadas),

@@ -4,6 +4,7 @@
 import {
   actualizarEvento,
   archivarEvento,
+  eliminarEvento,
   asignarAgenda,
   crearEvento,
   listarEventosAdmin,
@@ -18,7 +19,6 @@ import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTabla, skeletonTarjetas } from '../components/Skeleton.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
-import { fijarTitulo } from '../components/PublicHeader.js';
 import {
   ETIQUETA_ZONA,
   aDatetimeLocal,
@@ -69,7 +69,38 @@ const tituloValido: Validador = (v) => {
 const cicloValido: Validador = (v) =>
   /^\d{4}[AB]$/.test(v.trim().toUpperCase()) ? null : 'Usa el formato 2026A o 2026B.';
 
-const fechaRequerida: Validador = (v) => (v ? null : 'Elige fecha y hora.');
+/**
+ * Años que acepta el formulario: del año pasado a dos años adelante. Sin
+ * min/max, el selector deja escribir años de 5 o 6 dígitos. Al editar un
+ * evento con fechas fuera de ese rango, el rango se abre hasta ellas para no
+ * impedir que se guarde un cambio de título.
+ */
+interface RangoFechas {
+  min: string;
+  max: string;
+  minAnio: number;
+  maxAnio: number;
+}
+
+export function rangoFechas(ev: EventoAdmin | null, hoy = new Date()): RangoFechas {
+  const anio = hoy.getFullYear();
+  const propios = ev
+    ? [aDatetimeLocal(ev.inicio), aDatetimeLocal(ev.fin)].map((f) => Number(f.slice(0, 4)))
+    : [];
+  const minAnio = Math.min(anio - 1, ...propios);
+  const maxAnio = Math.max(anio + 2, ...propios);
+  return { min: `${minAnio}-01-01T00:00`, max: `${maxAnio}-12-31T23:59`, minAnio, maxAnio };
+}
+
+export function fechaEnRango(valor: string, rango: RangoFechas): string | null {
+  if (!valor) return 'Elige fecha y hora.';
+  const m = /^(\d+)-/.exec(valor);
+  const anio = m ? Number(m[1]) : NaN;
+  if (!m || m[1].length !== 4 || anio < rango.minAnio || anio > rango.maxAnio) {
+    return `Elige una fecha entre ${rango.minAnio} y ${rango.maxAnio}.`;
+  }
+  return null;
+}
 
 /** Ciclo que corresponde a hoy (enero-julio: A; agosto-diciembre: B). */
 function cicloActual(hoy = new Date()): string {
@@ -89,6 +120,8 @@ interface FotoEnCola {
 
 export class AdminEventosPage {
   private eventos: EventoAdmin[] = [];
+  /** Los archivados se ocultan por defecto: son historia, no trabajo pendiente. */
+  private mostrarArchivados = false;
   private detalle: DetalleEventoAdmin | null = null;
   private cola: FotoEnCola[] = [];
   private siguienteId = 1;
@@ -97,7 +130,6 @@ export class AdminEventosPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
-    fijarTitulo('Eventos');
     this.container.innerHTML = `
       <div class="section-header section-header--con-accion">
         <div>
@@ -114,7 +146,13 @@ export class AdminEventosPage {
           Un evento <strong>publicado</strong> aparece en <a href="/eventos">el sitio público</a>; cuando ya
           ocurrió se lista solo en “Pasados”, no hace falta archivarlo.
           <strong>Archivar oculta el evento del sitio público</strong> y no se puede deshacer.
+          Un evento que <strong>nunca se publicó</strong> se puede eliminar.
         </div>
+      </div>
+      <div class="filtro-archivados">
+        <label for="chk-archivados">
+          <input type="checkbox" id="chk-archivados" /> Mostrar archivados
+        </label>
       </div>
       <div id="tabla-eventos"></div>
       <section id="panel-fotos" class="panel-fotos" aria-live="polite" hidden></section>`;
@@ -122,6 +160,11 @@ export class AdminEventosPage {
     this.container
       .querySelector('#btn-nuevo-evento')!
       .addEventListener('click', () => this.abrirFormulario(null));
+    const chk = this.container.querySelector<HTMLInputElement>('#chk-archivados')!;
+    chk.addEventListener('change', () => {
+      this.mostrarArchivados = chk.checked;
+      this.pintarTabla();
+    });
     void this.cargarTabla();
   }
 
@@ -139,6 +182,16 @@ export class AdminEventosPage {
       });
       return;
     }
+    this.pintarTabla();
+  }
+
+  /** Pinta la tabla con lo ya cargado, aplicando el filtro de archivados. */
+  private pintarTabla(): void {
+    const cont = this.container.querySelector('#tabla-eventos') as HTMLElement;
+    const visibles = this.mostrarArchivados
+      ? this.eventos
+      : this.eventos.filter((e) => e.estado !== 'archivado');
+    const ocultos = this.eventos.length - visibles.length;
 
     if (this.eventos.length === 0) {
       cont.innerHTML = `
@@ -150,7 +203,18 @@ export class AdminEventosPage {
       return;
     }
 
+    if (visibles.length === 0) {
+      cont.innerHTML = `
+        <div class="state-empty">
+          <span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>
+          <div class="state-empty__title">No hay eventos activos</div>
+          <div class="state-empty__msg">Hay ${ocultos} ${ocultos === 1 ? 'evento archivado' : 'eventos archivados'}; marca “Mostrar archivados” para verlos.</div>
+        </div>`;
+      return;
+    }
+
     cont.innerHTML = `
+      ${ocultos > 0 ? `<p class="text-muted filtro-archivados__nota">${ocultos} ${ocultos === 1 ? 'evento archivado oculto' : 'eventos archivados ocultos'}.</p>` : ''}
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-eventos">
         <table class="table">
           <caption id="caption-eventos" class="sr-only">Eventos de la vitrina, del más reciente al más antiguo</caption>
@@ -166,7 +230,7 @@ export class AdminEventosPage {
             </tr>
           </thead>
           <tbody>
-            ${this.eventos.map((e) => this.fila(e)).join('')}
+            ${visibles.map((e) => this.fila(e)).join('')}
           </tbody>
         </table>
       </div>`;
@@ -181,6 +245,7 @@ export class AdminEventosPage {
         else if (accion === 'agenda') void this.abrirAgenda(ev);
         else if (accion === 'publicar') void this.publicar(ev, btn);
         else if (accion === 'archivar') this.confirmarArchivo(ev);
+        else if (accion === 'eliminar') this.confirmarEliminacion(ev);
       });
     });
   }
@@ -211,8 +276,18 @@ export class AdminEventosPage {
           ${archivado ? '' : boton('agenda', 'Agenda', 'view_agenda')}
           ${e.estado === 'borrador' ? boton('publicar', 'Publicar', 'public', 'btn--secondary') : ''}
           ${archivado ? '' : boton('archivar', 'Archivar', 'archive')}
+          ${this.eliminable(e) ? boton('eliminar', 'Eliminar', 'delete', 'btn--ghost btn--peligro') : ''}
         </td>
       </tr>`;
+  }
+
+  /**
+   * Solo los que nunca se publicaron. El backend vuelve a comprobarlo (estado
+   * actual y auditoría) y responde 409 si no; esto solo evita ofrecer un
+   * botón que fallaría. Si el campo no llega, no se ofrece.
+   */
+  private eliminable(e: EventoAdmin): boolean {
+    return e.estado !== 'publicado' && e.publicado_alguna_vez === false;
   }
 
   private estadoError(mensaje: string): string {
@@ -230,6 +305,7 @@ export class AdminEventosPage {
   private abrirFormulario(ev: EventoAdmin | null): void {
     const tipos = Object.entries(ETIQUETAS_TIPO_EVENTO) as [TipoEvento, string][];
     const v = (s: string | null | undefined) => escapeHtml(s ?? '');
+    const rango = rangoFechas(ev);
     const campoError = (id: string) => `<span class="form-error hidden" id="${id}-error"></span>`;
 
     const modal = new Modal({
@@ -257,16 +333,18 @@ export class AdminEventosPage {
               ${campoError('ev-ciclo')}
             </div>
           </div>
-          <div class="form-evento__fila">
+          <div class="form-evento__fila form-evento__fila--fechas">
             <div class="form-group">
               <label class="form-label" for="ev-inicio">Inicio <span class="form-label__zona">(${ETIQUETA_ZONA})</span></label>
               <input id="ev-inicio" type="datetime-local" class="form-control" required
+                     min="${rango.min}" max="${rango.max}"
                      value="${ev ? aDatetimeLocal(ev.inicio) : ''}" />
               ${campoError('ev-inicio')}
             </div>
             <div class="form-group">
               <label class="form-label" for="ev-fin">Fin <span class="form-label__zona">(${ETIQUETA_ZONA})</span></label>
               <input id="ev-fin" type="datetime-local" class="form-control" required
+                     min="${rango.min}" max="${rango.max}"
                      value="${ev ? aDatetimeLocal(ev.fin) : ''}" />
               ${campoError('ev-fin')}
             </div>
@@ -311,8 +389,10 @@ export class AdminEventosPage {
     const cuerpo = modal.bodyEl;
     const input = (id: string) => cuerpo.querySelector(`#${id}`) as HTMLInputElement;
     const error = (id: string) => cuerpo.querySelector(`#${id}-error`) as HTMLElement;
+    const inicioValido: Validador = (valor) => fechaEnRango(valor, rango);
     const finValido: Validador = (valor) => {
-      if (!valor) return 'Elige fecha y hora.';
+      const fuera = fechaEnRango(valor, rango);
+      if (fuera) return fuera;
       const inicio = input('ev-inicio').value;
       if (inicio && new Date(valor) < new Date(inicio)) {
         return 'El fin no puede ser antes del inicio.';
@@ -329,7 +409,7 @@ export class AdminEventosPage {
       validarCampo({
         input: input('ev-inicio'),
         errorEl: error('ev-inicio'),
-        validar: fechaRequerida,
+        validar: inicioValido,
       }),
       validarCampo({ input: input('ev-fin'), errorEl: error('ev-fin'), validar: finValido }),
     ];
@@ -394,6 +474,37 @@ export class AdminEventosPage {
           m.close();
           m.destroy();
           showToast('Evento archivado.', { type: 'success' });
+          if (this.detalle?.evento.id_evento === ev.id_evento) this.cerrarFotos();
+          await this.cargarTabla();
+        } catch (err) {
+          m.setLoading(false);
+          showToast(mensajeDeError(err), { type: 'error' });
+        }
+      },
+    });
+    modal.open();
+  }
+
+  private confirmarEliminacion(ev: EventoAdmin): void {
+    const fotos = ev.fotos_activas ?? 0;
+    const modal = new Modal({
+      id: 'modal-eliminar-evento',
+      title: 'Eliminar evento',
+      confirmLabel: 'Eliminar definitivamente',
+      confirmClass: 'btn--danger',
+      contentHtml: `
+        <p>Este evento <strong>nunca se publicó</strong>, así que se puede eliminar.
+        Se borran el evento, su agenda${fotos ? ` y sus ${fotos} ${fotos === 1 ? 'foto' : 'fotos'}` : ' y sus fotos'}.
+        <strong>No se puede deshacer.</strong></p>
+        <p>Queda constancia en el historial de auditoría.</p>
+        <p>¿Eliminar <strong>${escapeHtml(ev.titulo)}</strong>?</p>`,
+      onConfirm: async (m) => {
+        m.setLoading(true);
+        try {
+          await eliminarEvento(ev.id_evento);
+          m.close();
+          m.destroy();
+          showToast('Evento eliminado.', { type: 'success' });
           if (this.detalle?.evento.id_evento === ev.id_evento) this.cerrarFotos();
           await this.cargarTabla();
         } catch (err) {

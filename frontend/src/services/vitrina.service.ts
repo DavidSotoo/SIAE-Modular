@@ -92,6 +92,8 @@ export const actualizarEvento = (id: number, e: EntradaEvento) =>
 export const publicarEvento = (id: number) =>
   api.post<EventoAdmin>(`/admin/eventos/${id}/publicar`, {});
 export const archivarEvento = (id: number) => api.delete<EventoAdmin>(`/admin/eventos/${id}`);
+/** Borra de verdad un evento que nunca se publicó (409 si alguna vez lo estuvo). */
+export const eliminarEvento = (id: number) => api.post<void>(`/admin/eventos/${id}/eliminar`, {});
 
 export const colaModeracion = (filtro: FiltroModeracion) =>
   api.get<MediaModeracion[]>(`/admin/media?estado=${filtro}`);

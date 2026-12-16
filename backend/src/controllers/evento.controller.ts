@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import {
   actualizarEvento,
   archivarEvento,
+  eliminarEventoNuncaPublicado,
   crearEvento,
   listarEventosCoordinacion,
   listarEventosPublicos,
@@ -78,6 +79,16 @@ export async function publicarHandler(req: Request, res: Response, next: NextFun
 export async function archivarHandler(req: Request, res: Response, next: NextFunction) {
   try {
     res.json(await archivarEvento(Number(req.params.id), req.user!.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Elimina de verdad un evento que nunca se publicó (409 si alguna vez lo estuvo). */
+export async function eliminarHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    await eliminarEventoNuncaPublicado(Number(req.params.id), req.user!.id);
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

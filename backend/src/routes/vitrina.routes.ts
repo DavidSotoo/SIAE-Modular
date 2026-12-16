@@ -26,6 +26,7 @@ import { validateBody, validateParams, validateQuery } from '../middleware/valid
 import {
   actualizarHandler,
   archivarHandler,
+  eliminarHandler,
   crearHandler,
   listarAdminHandler,
   listarPublicosHandler,
@@ -122,6 +123,15 @@ admin.put(
 );
 admin.delete('/eventos/:id', validateParams(paramsIdEvento), archivarHandler);
 admin.post('/eventos/:id/publicar', validateParams(paramsIdEvento), publicarHandler);
+// Borrado real, solo de eventos que nunca se publicaron. Va en el router de
+// coordinación (authenticate + requireRole('admin')) y además se declara
+// aquí el rol, para que mover la línea a otro router no lo deje abierto.
+admin.post(
+  '/eventos/:id/eliminar',
+  requireRole('admin'),
+  validateParams(paramsIdEvento),
+  eliminarHandler,
+);
 admin.get('/media', validateQuery(moderacionQuery), colaModeracionHandler);
 admin.patch('/media/:id', validateParams(paramsIdMedia), validateBody(moderarBody), moderarHandler);
 admin.put(
@@ -206,7 +216,16 @@ if (storage instanceof FakeStorageProvider) {
     '/media/fake-subida',
     (req, res, next) =>
       subida.single('file')(req, res, (err: unknown) =>
-        err ? next(badRequest(err instanceof Error ? err.message : 'Subida invalida')) : next(),
+        // Los mensajes de multer vienen en inglés ("File too large").
+        err
+          ? next(
+              badRequest(
+                err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
+                  ? 'El archivo excede el tamaño máximo'
+                  : 'La subida no es válida',
+              ),
+            )
+          : next(),
       ),
     fake.subir,
   );

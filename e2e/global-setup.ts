@@ -32,6 +32,13 @@ async function limpiarVitrina(db: pg.Client): Promise<void> {
   const eventos = `SELECT id_evento FROM eventos
     WHERE titulo LIKE 'E2E-%'
        OR creado_por IN (SELECT id FROM users WHERE codigo_cucei LIKE '98%' OR nombre LIKE 'E2E-%')`;
+  // Auditoría de eventos E2E ya eliminados desde la interfaz: el evento no
+  // existe, así que la consulta de abajo no la alcanza.
+  await db.query(`
+    DELETE FROM vitrina_auditoria
+    WHERE id_usuario_accion IN (SELECT id FROM users WHERE codigo_cucei LIKE '98%' OR nombre LIKE 'E2E-%')
+      AND ((entidad = 'evento' AND id_entidad NOT IN (SELECT id_evento FROM eventos))
+        OR (entidad = 'media' AND id_entidad NOT IN (SELECT id_media FROM media)))`);
   await db.query(`
     DELETE FROM vitrina_auditoria
     WHERE (entidad = 'evento' AND id_entidad IN (${eventos}))

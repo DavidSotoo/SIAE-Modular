@@ -2,7 +2,9 @@ import type pg from 'pg';
 import { withTransaction } from '../config/db.js';
 import {
   actualizarDatosEvento,
+  auditoriaRegistraPublicacion,
   bloquearEvento,
+  borrarEvento,
   cambiarEstadoEvento,
   insertarEvento,
   listarEventosAdmin,
@@ -18,6 +20,8 @@ import {
   type TipoEvento,
 } from '../models/evento.model.js';
 import {
+  borrarFirmasDeEvento,
+  borrarMediaDeEvento,
   listarFotosAprobadasDeEvento,
   listarMediaDeEvento,
   obtenerMedia,
@@ -37,6 +41,8 @@ import { asegurarTransicionEvento } from './vitrinaEstados.service.js';
 import { elegirSlugLibre, esChoqueDeSlug, generarSlugBase } from './slug.service.js';
 import { normalizarTexto, validarCiclo } from './vitrinaValidacion.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
+import { asegurarPaginaExiste } from './paginacion.service.js';
+import { borrarDelProveedor } from './media.service.js';
 
 export const EVENTOS_POR_PAGINA = 12;
 
@@ -257,6 +263,54 @@ export function archivarEvento(idEvento: number, idUsuario: number): Promise<Eve
   );
 }
 
+/**
+ * Elimina un evento que NUNCA se publicó (un borrador, o un borrador que se
+ * archivó sin pasar por el sitio público): sirve para quitar pruebas y
+ * errores de captura. Un evento que estuvo publicado no se borra nunca:
+ * alguien pudo verlo, enlazarlo o salir en sus fotos; se archiva.
+ *
+ * "Nunca se publicó" exige las dos cosas, para no depender de una sola
+ * fuente: que el estado actual no sea 'publicado' y que la auditoría no
+ * tenga ninguna fila con estado_nuevo = 'publicado' (eventos no tiene
+ * columna de fecha de publicación). Si alguna falla, 409.
+ *
+ * En la misma transacción se borran sus fotos y firmas y se deja la fila de
+ * auditoría 'eliminado' (vitrina_auditoria no tiene FK a eventos, así que el
+ * registro sobrevive al evento). Los archivos del proveedor se borran al
+ * final, ya confirmada la transacción, sin tumbar la respuesta si fallan.
+ */
+export async function eliminarEventoNuncaPublicado(
+  idEvento: number,
+  idUsuario: number,
+): Promise<void> {
+  const archivos = await withTransaction(async (client) => {
+    const actual = await bloquearEvento(idEvento, client);
+    if (!actual) throw notFound('Evento no encontrado');
+    if (actual.estado === 'publicado' || (await auditoriaRegistraPublicacion(idEvento, client))) {
+      throw conflict(
+        'Este evento se publicó alguna vez y no se puede eliminar; solo se puede archivar',
+        'EVENTO_PUBLICADO_ANTES',
+      );
+    }
+    const fotos = await borrarMediaDeEvento(idEvento, client);
+    const firmas = await borrarFirmasDeEvento(idEvento, client);
+    await borrarEvento(idEvento, client);
+    await insertarAuditoria(
+      {
+        entidad: 'evento',
+        idEntidad: idEvento,
+        estadoAnterior: actual.estado,
+        estadoNuevo: 'eliminado',
+        idUsuario,
+        comentario: `Evento eliminado (nunca se publicó): ${actual.titulo} [${actual.slug}]`,
+      },
+      client,
+    );
+    return [...fotos, ...firmas];
+  });
+  await Promise.all(archivos.map((id) => borrarDelProveedor(id)));
+}
+
 export function listarEventosCoordinacion(): Promise<EventoAdminRow[]> {
   return listarEventosAdmin();
 }
@@ -306,7 +360,7 @@ export async function listarEventosPublicos(f: FiltrosPublicos): Promise<PaginaE
     pagina,
     por_pagina: EVENTOS_POR_PAGINA,
     total,
-    total_paginas: Math.max(1, Math.ceil(total / EVENTOS_POR_PAGINA)),
+    total_paginas: asegurarPaginaExiste(pagina, total, EVENTOS_POR_PAGINA),
   };
 }
 

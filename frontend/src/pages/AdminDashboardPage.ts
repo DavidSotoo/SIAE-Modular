@@ -135,16 +135,17 @@ export class AdminDashboardPage {
       }
 
       tableContainer.innerHTML = `
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de proyectos">
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-proyectos">
           <table class="table">
+            <caption id="caption-proyectos" class="sr-only">Proyectos modulares registrados; elige uno para ver su detalle</caption>
             <thead>
               <tr>
-                <th>Folio</th>
-                <th>Título</th>
-                <th>Estado</th>
-                <th>Mentor</th>
-                <th>Integrantes</th>
-                <th>Creado</th>
+                <th scope="col">Folio</th>
+                <th scope="col">Título</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Mentor</th>
+                <th scope="col">Integrantes</th>
+                <th scope="col">Creado</th>
               </tr>
             </thead>
             <tbody>

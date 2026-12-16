@@ -133,7 +133,7 @@ async function asegurarCupo(idEvento: number, contar: () => Promise<number>): Pr
 }
 
 /** Borra un archivo del proveedor sin tumbar la operacion si falla. */
-async function borrarDelProveedor(publicId: string | null): Promise<void> {
+export async function borrarDelProveedor(publicId: string | null): Promise<void> {
   if (!publicId) return;
   try {
     await obtenerStorage().borrar(publicId);

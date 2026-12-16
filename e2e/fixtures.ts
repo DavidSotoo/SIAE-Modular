@@ -99,3 +99,26 @@ export async function esperarCarga(page: Page): Promise<void> {
   await expect(page.locator('#main-content > *').first()).toBeVisible();
   await expect(page.locator('#main-content .skeleton')).toHaveCount(0);
 }
+
+/**
+ * Toda tabla visible en la página tiene <caption> (con texto) y todos sus
+ * <th> llevan scope. Devuelve cuántas tablas revisó, para que la prueba
+ * pueda exigir que no fueran cero.
+ */
+export async function revisarTablas(page: Page): Promise<number> {
+  const resultado = await page.evaluate(() => {
+    const fallas: string[] = [];
+    const tablas = Array.from(document.querySelectorAll('table'));
+    tablas.forEach((t, i) => {
+      const nombre = t.caption?.textContent?.trim() || `tabla #${i + 1}`;
+      if (!t.caption || !t.caption.textContent?.trim()) fallas.push(`${nombre}: sin caption`);
+      const sinScope = Array.from(t.querySelectorAll('th')).filter(
+        (th) => !['col', 'row', 'colgroup', 'rowgroup'].includes(th.getAttribute('scope') ?? ''),
+      );
+      if (sinScope.length) fallas.push(`${nombre}: ${sinScope.length} th sin scope`);
+    });
+    return { total: tablas.length, fallas };
+  });
+  expect(resultado.fallas, 'tablas sin caption o con th sin scope').toEqual([]);
+  return resultado.total;
+}
