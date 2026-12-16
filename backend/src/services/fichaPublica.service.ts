@@ -14,6 +14,7 @@ import {
 } from '../models/fichaPublica.model.js';
 import { listarFotosAprobadasDeFicha, type FotoPublicaRow } from '../models/media.model.js';
 import { notFound } from '../utils/errors.js';
+import { asegurarPaginaExiste } from './paginacion.service.js';
 
 export const FICHAS_POR_PAGINA = 12;
 export const MAX_DESTACADOS = 6;
@@ -131,7 +132,7 @@ export async function buscarFichas(f: FiltrosFichasPublicas): Promise<PaginaFich
     pagina,
     por_pagina: FICHAS_POR_PAGINA,
     total,
-    total_paginas: Math.max(1, Math.ceil(total / FICHAS_POR_PAGINA)),
+    total_paginas: asegurarPaginaExiste(pagina, total, FICHAS_POR_PAGINA),
   };
 }
 

@@ -21,6 +21,32 @@ const RUTAS: Record<string, Rol | null> = {
   '/admin/fichas': 'admin',
 };
 
+/**
+ * Título de la pestaña de cada vista interna ("<Vista> · SIAE CUCEI"). Vive
+ * junto a la tabla de rutas para que una ruta nueva no se quede con el título
+ * genérico: la prueba e2e de títulos recorre esta misma lista por rol.
+ */
+const TITULOS: Record<string, string> = {
+  '/login': 'Iniciar sesión',
+  '/completar-perfil': 'Completa tu perfil',
+  '/perfil': 'Mi perfil',
+  '/equipo': 'Buscar equipo',
+  '/asesores': 'Buscar asesor',
+  '/proyecto': 'Mi proyecto',
+  '/mi-vitrina': 'Mi vitrina',
+  '/mentor': 'Panel de asesor',
+  '/revisiones-vitrina': 'Revisiones de vitrina',
+  '/admin': 'Panel administrativo',
+  '/admin/eventos': 'Eventos',
+  '/admin/moderacion': 'Moderación de fotos',
+  '/admin/fichas': 'Fichas de la vitrina',
+};
+
+/** Título de la vista; una ruta desconocida muestra la página de error. */
+export function tituloDeRuta(path: string): string {
+  return Object.hasOwn(TITULOS, path) ? TITULOS[path] : 'Página no encontrada';
+}
+
 /** Pagina de inicio de cada rol (tras iniciar sesion o al pedir una ruta prohibida). */
 export function inicioDeRol(rol?: Rol): string {
   if (rol === 'admin') return '#/admin';

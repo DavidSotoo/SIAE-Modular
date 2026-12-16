@@ -30,6 +30,8 @@ export interface EventoAdminRow extends EventoRow {
   fotos_aprobadas: number;
   fotos_pendientes: number;
   fotos_activas: number;
+  /** Está publicado o alguna vez lo estuvo (según la auditoría): no se puede eliminar. */
+  publicado_alguna_vez: boolean;
 }
 
 export interface DatosEvento {
@@ -147,12 +149,42 @@ export async function quitarPortadaSiEs(idMedia: number, client: pg.PoolClient):
   );
 }
 
+// La auditoría guarda cada cambio de estado; una fila con estado_nuevo =
+// 'publicado' dice que el evento estuvo en el sitio público aunque hoy esté
+// archivado. eventos no tiene columna de fecha de publicación.
+const HUBO_PUBLICACION = `EXISTS (
+  SELECT 1 FROM vitrina_auditoria a
+  WHERE a.entidad = 'evento' AND a.id_entidad = e.id_evento AND a.estado_nuevo = 'publicado'
+)`;
+
+/** ¿La auditoría registra que el evento se publicó alguna vez? */
+export async function auditoriaRegistraPublicacion(
+  idEvento: number,
+  client: pg.PoolClient,
+): Promise<boolean> {
+  const res = await client.query<{ hubo: boolean }>(
+    `SELECT ${HUBO_PUBLICACION} AS hubo FROM eventos e WHERE e.id_evento = $1`,
+    [idEvento],
+  );
+  return res.rows[0]?.hubo ?? false;
+}
+
+/**
+ * Borra el evento. Antes hay que borrar sus fotos y firmas (media y
+ * media_firmas apuntan a eventos sin cascada); la agenda (evento_proyectos)
+ * se va sola con ON DELETE CASCADE.
+ */
+export async function borrarEvento(idEvento: number, client: pg.PoolClient): Promise<void> {
+  await client.query(`DELETE FROM eventos WHERE id_evento = $1`, [idEvento]);
+}
+
 export async function listarEventosAdmin(): Promise<EventoAdminRow[]> {
   const res = await pool.query<EventoAdminRow>(
     `SELECT e.*,
             COUNT(m.id_media) FILTER (WHERE m.estado = 'aprobada')::int AS fotos_aprobadas,
             COUNT(m.id_media) FILTER (WHERE m.estado = 'pendiente')::int AS fotos_pendientes,
-            COUNT(m.id_media) FILTER (WHERE m.estado <> 'rechazada')::int AS fotos_activas
+            COUNT(m.id_media) FILTER (WHERE m.estado <> 'rechazada')::int AS fotos_activas,
+            (e.estado = 'publicado' OR ${HUBO_PUBLICACION}) AS publicado_alguna_vez
      FROM eventos e
      LEFT JOIN media m ON m.id_evento = e.id_evento
      GROUP BY e.id_evento

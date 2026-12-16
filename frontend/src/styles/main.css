@@ -2484,10 +2484,59 @@ html:not(.iconos-listos) .material-symbols-outlined {
   flex-wrap: wrap;
   gap: var(--sp-1);
 }
+/* Espaciado del formulario de evento en un solo lugar. Antes, la regla global
+   .form-group + .form-group metía un margen arriba a la SEGUNDA columna de
+   cada fila (Ciclo, Fin) y la dejaba más abajo que la primera (Tipo, Inicio). */
+.form-evento > * + * {
+  margin-top: var(--sp-5);
+}
 .form-evento__fila {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--sp-16) * 2.5)), 1fr));
-  gap: var(--sp-3);
+  /* 11 rem: "Presentación final" completo en el select; si no caben dos
+     columnas (celular), Tipo y Ciclo se apilan en vez de recortarse. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--sp-5) var(--sp-3);
+  align-items: start;
+}
+.form-evento__fila > .form-group + .form-group {
+  margin-top: 0;
+}
+/* El selector de fecha y hora necesita ~16 rem para mostrar completo
+   "dd/mm/aaaa, hh:mm a. m."; si no caben dos columnas, se apilan. */
+.form-evento__fila--fechas {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+/* Select, texto y fecha con el mismo alto: si no, Tipo y Ciclo no cuadran. */
+.form-evento .form-control:not(textarea) {
+  height: 2.75rem;
+  padding-block: 0;
+}
+.form-evento input[type='datetime-local'] {
+  min-width: 0;
+  width: 100%;
+}
+.filtro-archivados {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: var(--sp-4) var(--sp-2);
+}
+.filtro-archivados label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+.filtro-archivados input {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--color-primary);
+}
+.filtro-archivados__nota {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-label-sm);
+}
+.btn--peligro {
+  color: var(--color-error);
 }
 .panel-fotos {
   margin-top: var(--sp-8);

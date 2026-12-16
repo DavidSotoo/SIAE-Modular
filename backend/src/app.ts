@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import './config/zodEspanol.js';
 import express, { Request, Response, NextFunction, RequestHandler } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';

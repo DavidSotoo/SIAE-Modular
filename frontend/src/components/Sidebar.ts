@@ -112,6 +112,9 @@ function montarBackdrop(): HTMLElement {
 /** Barra superior con el boton de menu. Solo se ve en movil (lo decide el CSS). */
 export function renderTopbar(container: HTMLElement): void {
   container.className = 'topbar';
+  // Landmark para la barra móvil (si no, su título queda fuera de toda región).
+  // Solo aquí: en las páginas públicas el mismo contenedor lleva otro <header>.
+  container.setAttribute('role', 'banner');
   container.innerHTML =
     '<button class="btn btn--icon" id="btn-menu" aria-expanded="false" aria-controls="sidebar-container">' +
     '<span class="material-symbols-outlined" aria-hidden="true">menu</span><span class="sr-only">Abrir menú</span></button>' +

@@ -38,14 +38,25 @@ export const eventoBody = z.object({
   id_portada: z.number().int().positive().nullish(),
 });
 
+// Hasta 9 dígitos: una página grande pero bien escrita (p. ej. 99999) llega
+// al service, que responde 404 diciendo cuántas páginas hay. Este mensaje
+// queda solo para lo que no es un número (abc, 0, -1, 1.5).
 const pagina = z
   .string()
-  .regex(/^\d{1,4}$/, 'debe ser un entero positivo')
+  .regex(/^\d{1,9}$/, 'la página debe ser un número entero mayor que 0')
   .transform(Number)
-  .refine((n) => n >= 1, 'debe ser un entero positivo');
+  .refine((n) => n >= 1, 'la página debe ser un número entero mayor que 0');
+
+// Mismo criterio en /public/eventos y /public/fichas: se acepta en
+// minúsculas o con espacios y se normaliza; lo demás es 400.
+const cicloQuery = z
+  .string()
+  .max(10, MENSAJE_CICLO)
+  .transform((c) => c.trim().toUpperCase())
+  .refine((c) => FORMATO_CICLO.test(c), MENSAJE_CICLO);
 
 export const eventosPublicosQuery = z.object({
-  ciclo: z.string().max(10).optional(),
+  ciclo: cicloQuery.optional(),
   tipo: z.enum(TIPOS_EVENTO).optional(),
   cuando: z.enum(['proximos', 'pasados']).optional(),
   page: pagina.optional(),
@@ -136,11 +147,7 @@ const idEnteroQuery = z
 
 export const fichasPublicasQuery = z.object({
   q: z.string().max(100, 'la búsqueda no puede pasar de 100 caracteres').optional(),
-  ciclo: z
-    .string()
-    .transform((c) => c.trim().toUpperCase())
-    .refine((c) => FORMATO_CICLO.test(c), MENSAJE_CICLO)
-    .optional(),
+  ciclo: cicloQuery.optional(),
   area: idEnteroQuery.optional(),
   tecnologia: idEnteroQuery.optional(),
   mentor: z.string().max(100, 'el nombre del mentor no puede pasar de 100 caracteres').optional(),

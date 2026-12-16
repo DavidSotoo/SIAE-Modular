@@ -11,7 +11,6 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTabla } from '../components/Skeleton.js';
-import { fijarTitulo } from '../components/PublicHeader.js';
 import { hrefDeFicha } from '../components/TarjetaFicha.js';
 import { escapeHtml } from '../utils/escapeHtml.js';
 import { formatearFecha, formatearFechaHora } from '../utils/fechas.js';
@@ -32,7 +31,6 @@ export class AdminFichasPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
-    fijarTitulo('Fichas de la vitrina');
     this.container.innerHTML = `
       <div class="section-header section-header--con-accion">
         <div>

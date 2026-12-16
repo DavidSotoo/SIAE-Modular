@@ -107,6 +107,16 @@ export async function limpiarFichasDePrueba(): Promise<void> {
  * eventos.creado_por y media.subido_por apuntan a users sin cascada.
  */
 export async function limpiarVitrinaDePrueba(): Promise<void> {
+  // Auditoría que dejaron eventos de prueba ya eliminados (y sus fotos): el
+  // evento no existe, así que el WITH de abajo no la encuentra. Solo filas
+  // de usuarios de prueba.
+  await pool.query(`
+    DELETE FROM vitrina_auditoria
+    WHERE id_usuario_accion IN (SELECT id FROM users WHERE codigo_cucei LIKE '99%' OR nombre LIKE 'TEST-%')
+      AND ((entidad = 'evento' AND id_entidad NOT IN (SELECT id_evento FROM eventos))
+        OR (entidad = 'media' AND id_entidad NOT IN (SELECT id_media FROM media)))`);
+  // Filas de auditoría sembradas a mano por las pruebas (sin usuario).
+  await pool.query(`DELETE FROM vitrina_auditoria WHERE comentario LIKE 'TEST-%'`);
   await pool.query(`
     WITH ev AS (
       SELECT id_evento FROM eventos

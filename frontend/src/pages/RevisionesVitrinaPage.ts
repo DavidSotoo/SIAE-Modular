@@ -6,7 +6,6 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTarjetas } from '../components/Skeleton.js';
-import { fijarTitulo } from '../components/PublicHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFecha } from '../utils/fechas.js';
 import type { FichaEnRevision } from '../types/vitrina.js';
@@ -20,7 +19,6 @@ export class RevisionesVitrinaPage {
   constructor(private container: HTMLElement) {}
 
   render(): void {
-    fijarTitulo('Revisiones de vitrina');
     this.container.innerHTML = `
       <div class="section-header">
         <h1>Revisiones de vitrina</h1>

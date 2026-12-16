@@ -93,6 +93,8 @@ export interface EventoAdmin {
   fotos_aprobadas?: number;
   fotos_pendientes?: number;
   fotos_activas?: number;
+  /** Publicado hoy o alguna vez (según la auditoría): no se puede eliminar, solo archivar. */
+  publicado_alguna_vez?: boolean;
 }
 
 export interface MediaAdmin {
