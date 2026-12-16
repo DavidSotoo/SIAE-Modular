@@ -8,6 +8,104 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-16 — Hallazgos abiertos de la auditoría QA (6, 7, 8, 9, 11 y 12)
+
+**Rama:** `fix/auditoria-pendientes` (desde `main`). Sin migración.
+
+### 6. Formulario "Nuevo evento"
+
+- **Causa del desfase:** la regla global `.form-group + .form-group` metía
+  margen arriba a la segunda columna de cada fila (Ciclo, Fin). Además, el
+  select medía 2 px más que los inputs.
+- **Qué se hizo:** el espaciado del formulario vive en `.form-evento`; los
+  controles miden lo mismo (2.75 rem); Tipo/Ciclo piden 11 rem por columna y
+  las fechas 16 rem, así que en celular se apilan en vez de recortarse
+  ("Presentación final" y "a. m./p. m." se ven completos).
+- **Fechas:** `min`/`max` del 1 de enero del año pasado al 31 de diciembre de
+  dentro de dos años, y el validador del cliente rechaza años fuera de rango o
+  de más de 4 dígitos. Al editar un evento más viejo, el rango se abre hasta
+  sus fechas para no impedir guardar otros cambios. El backend ya exigía año de
+  4 dígitos.
+- **Verificación:** e2e en tema claro y oscuro, a 1280 y 390 px, en `es-MX`:
+  alineación por posición, ancho de las fechas, select sin recorte, sin scroll
+  lateral y axe sin violaciones.
+
+### 7. Validación de `/api/public/eventos` y mensajes de zod
+
+- `ciclo` usa la misma regla que `/public/fichas` (`^[0-9]{4}[AB]$`,
+  normalizado a mayúsculas): 400 con "El ciclo debe tener el formato 2026A o
+  2026B".
+- **Página inexistente:** se eligió un 404 claro (`PAGINA_INEXISTENTE`, "La
+  página 99999 no existe; hay 3 páginas") y no devolver la última página.
+  Devolver otra página haría que `pagina` no coincida con lo pedido, duplicaría
+  contenido en URLs distintas y escondería enlaces rotos. El frontend usa
+  "Cargar más" y nunca pide una página que no existe. La página acepta hasta 9
+  dígitos para que 99999 llegue al service; "abc", "0" o "1.5" siguen siendo
+  400 ("la página debe ser un número entero mayor que 0").
+- **Sin resultados:** `total_paginas = 1` y la página 1 responde 200 con la
+  lista vacía, igual en eventos y fichas (`services/paginacion.service.ts`,
+  compartido). Sin resultados no hay última página que rebasar, así que no hay 404.
+- **zod en español:** `config/zodEspanol.ts` aplica `z.locales.es()` a toda la
+  API (se importa al principio de `app.ts`) y traduce el "int" que el locale
+  deja pasar. La subida falsa (solo pruebas) ya no reenvía el mensaje en inglés
+  de multer.
+- **Pruebas:** ciclo inválido y normalizado, página no numérica, página mayor
+  que la última (eventos y fichas), consulta sin resultados, base vacía con los
+  modelos simulados (`tests/paginacion-base-vacia.test.ts`) y un barrido de
+  cuerpos y queries inválidos que falla si aparece una palabra en inglés.
+
+### 8. Título de pestaña y un solo H1
+
+- Los títulos de las vistas internas viven en `frontend/src/rutas.ts`, junto a
+  la tabla de rutas, y el router los pone en cada cambio de vista (incluidos
+  login, completar perfil y "Página no encontrada"). Se quitaron los
+  `fijarTitulo` sueltos de cada página.
+- e2e (`e2e/estructura.spec.ts`): recorre todas las rutas de cada rol,
+  verifica "<Vista> · SIAE CUCEI" y un solo `h1`, y falla si `rutas.ts` gana
+  una ruta que la lista de vistas no cubre.
+
+### 9. Tablas
+
+- Panel Admin, Panel de asesor y el esqueleto de carga: `caption` (oculto
+  visualmente) y `scope="col"`. Eventos, agenda y fichas ya cumplían.
+- e2e: en cada vista, toda tabla tiene `caption` con texto y todos sus `th`
+  llevan `scope`; también la tabla de la agenda, que vive en un modal.
+- A 390 px, axe marcó el título de la barra superior móvil fuera de toda
+  región: la barra lleva `role="banner"` solo en las vistas internas (las
+  públicas ya traen su propio `<header>`).
+
+### 11. Eventos archivados
+
+- `POST /api/admin/eventos/:id/eliminar` (coordinación; `requireRole('admin')`
+  en el router y en la ruta). Solo si el evento **nunca se publicó**, y se
+  exigen las dos señales: el estado actual no es `publicado` y la auditoría no
+  tiene ninguna fila con `estado_nuevo = 'publicado'` (`eventos` no tiene
+  columna de fecha de publicación). Si alguna falla, 409
+  `EVENTO_PUBLICADO_ANTES`.
+- En una transacción con el evento bloqueado: quita la portada, borra fotos y
+  firmas (la agenda se va por cascada), borra el evento y deja la fila de
+  auditoría `eliminado` con título y slug. `vitrina_auditoria` no tiene FK a
+  `eventos`, así que el registro sobrevive. Los archivos del proveedor se borran
+  después del commit, sin tumbar la respuesta si fallan.
+- Interfaz: botón "Eliminar" solo en eventos que nunca se publicaron
+  (`publicado_alguna_vez` en el listado), con confirmación en un modal; casilla
+  "Mostrar archivados" apagada por defecto y un aviso de cuántos hay ocultos.
+- No hay "desarchivar" (acordado).
+
+### 12. `preferes-contrast`
+
+- Cerrado como "no está en nuestro código": no aparece en el repositorio ni en
+  su historial (`git log -S`), y tampoco hay ninguna regla `prefers-contrast`.
+  Lo más probable es que viniera de un CSS de terceros cargado en producción.
+  No se agregó ninguna regla.
+
+### Conteos de #33
+
+- En la entrada del 2026-12-15: 65 pruebas (no 64) y 18 rutas maliciosas más 3
+  con `//` sin normalizar (no "20 rutas maliciosas").
+
+---
+
 ## 2026-12-15 — Los Preview de Vercel sirven para probar
 
 **Rama:** `fix/preview-vercel` (desde `main`)
@@ -64,11 +162,11 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ### Verificación
 
-- 64 pruebas de `frontend/tests/`: entorno (404 en producción, desarrollo y sin
+- 65 pruebas de `frontend/tests/`: entorno (404 en producción, desarrollo y sin
   `VERCEL_ENV`), destino (alias reales recortados aceptados; hosts de otro
   equipo, con sufijo extra, con puerto o de más de 63 caracteres rechazados;
   búsqueda por ID y no por nombre; Host, X-Forwarded-Host y query ignorados),
-  20 rutas maliciosas con 400, cabeceras de ida y vuelta, topes de cuerpo
+  18 rutas maliciosas con 400 (más 3 con `//` sin normalizar), cabeceras de ida y vuelta, topes de cuerpo
   (con y sin Content-Length, y un PDF de 4 MB que sí pasa), 504 y 502 en
   español, y el token ausente de logs, cuerpo y cabeceras en tres caminos de
   error.
