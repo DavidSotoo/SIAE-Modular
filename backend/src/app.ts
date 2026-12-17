@@ -15,6 +15,9 @@ import projectRoutes from './routes/project.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import vitrinaRoutes from './routes/vitrina.routes.js';
+import notificacionRoutes from './routes/notificacion.routes.js';
+import internoRoutes from './routes/interno.routes.js';
+import { iniciarCorreo } from './email/index.js';
 import { obtenerStorage } from './storage/index.js';
 import { salDeIp } from './services/retiroLimites.service.js';
 import { validarJwtSecret } from './config/jwtSecret.js';
@@ -27,6 +30,9 @@ validarJwtSecret();
 obtenerStorage();
 // Igual con la sal del hash de IPs de los retiros: obligatoria en produccion.
 salDeIp();
+// Correo de notificaciones: no arranca en Preview con Gmail (datos reales);
+// en produccion sin Gmail arranca y solo avisa (los correos esperan).
+iniciarCorreo();
 
 const app = express();
 
@@ -91,6 +97,8 @@ app.use('/api', advisorRequestRoutes);
 app.use('/api', projectRoutes);
 app.use('/api', vitrinaRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', notificacionRoutes);
+app.use('/api', internoRoutes);
 
 // Health check
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

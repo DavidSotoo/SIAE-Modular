@@ -13,9 +13,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "limpiar:huerfanas": "tsx src/scripts/limpiarHuerfanas.ts"
+    "limpiar:huerfanas": "tsx src/scripts/limpiarHuerfanas.ts",
+    "gmail:token": "tsx src/scripts/gmailRefreshToken.ts"
   },
   "dependencies": {
+    "@vercel/functions": "^3.13.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "exceljs": "^4.4.0",
