@@ -1156,8 +1156,11 @@ textarea.form-control {
     color: var(--color-primary-container);
   }
 
-  /* El cajon vive fuera de pantalla hasta que se abre. */
+  /* El cajon vive fuera de pantalla hasta que se abre. Va por encima del
+     fondo oscuro (--z-backdrop): antes el fondo lo tapaba y un toque en un
+     enlace del menu cerraba el cajon en vez de navegar. */
   .sidebar {
+    z-index: calc(var(--z-backdrop) + 1);
     transform: translateX(-100%);
     transition: transform var(--transition);
     box-shadow: var(--shadow-modal);
@@ -3262,5 +3265,265 @@ html:not(.iconos-listos) .material-symbols-outlined {
   .agenda__item {
     grid-template-columns: 1fr;
     gap: var(--sp-2);
+  }
+}
+
+/* ─── Notificaciones: campana de la barra lateral ─────────────────────────
+   El panel es `position: fixed` junto a la barra en escritorio: la barra
+   tiene overflow-y:auto y lo recortaría. En móvil la barra es un cajón con
+   transform (que vuelve relativo al cajón cualquier fixed), así que ahí el
+   panel va dentro del flujo del cajón, debajo de la campana. */
+.sidebar__cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-10);
+}
+.sidebar__cabecera .sidebar__brand {
+  margin-bottom: 0;
+}
+.campana {
+  flex-shrink: 0;
+}
+.campana__boton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+.campana__boton:hover,
+.campana__boton[aria-expanded='true'] {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+}
+.campana__boton .material-symbols-outlined {
+  font-size: 24px;
+}
+.campana__contador {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-error);
+  color: var(--color-surface-container-lowest);
+  font-size: var(--fs-label-sm);
+  font-weight: var(--fw-bold);
+  line-height: 20px;
+  text-align: center;
+}
+.campana__panel {
+  position: fixed;
+  top: var(--sp-4);
+  left: calc(var(--sidebar-w) + var(--sp-2));
+  width: min(24rem, calc(100vw - var(--sidebar-w) - var(--sp-6)));
+  max-height: calc(100vh - var(--sp-8));
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  z-index: var(--z-modal);
+}
+/* .btn y los demás fijan display: el atributo hidden debe ganar. */
+.campana [hidden] {
+  display: none !important;
+}
+.campana__encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--color-outline-variant);
+}
+.campana__titulo {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+.campana__cuerpo {
+  overflow-y: auto;
+}
+.campana__estado {
+  padding: var(--sp-4);
+  font-size: var(--fs-label);
+  color: var(--color-on-surface-variant);
+}
+.campana__estado--error {
+  color: var(--color-error);
+}
+.campana__estado--error .btn {
+  margin-top: var(--sp-2);
+}
+.campana__lista {
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-1) 0;
+}
+.campana__aviso {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-3) var(--sp-4);
+  color: var(--color-on-surface-variant);
+  font-size: var(--fs-label);
+  text-decoration: none;
+}
+.campana__aviso:hover {
+  background: var(--color-surface-container-low);
+  text-decoration: none;
+}
+.campana__aviso--no-leido {
+  color: var(--color-on-surface);
+}
+.campana__aviso--no-leido .campana__aviso-titulo {
+  font-weight: var(--fw-semibold);
+}
+.campana__aviso-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-label-sm);
+  color: var(--color-on-surface-variant);
+}
+.campana__punto {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-container);
+}
+/* El botón del menú móvil marca que hay avisos sin leer. */
+.btn-menu--avisos {
+  position: relative;
+}
+.btn-menu--avisos::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-error);
+  border: 2px solid var(--color-surface);
+}
+@media (max-width: 768px) {
+  .sidebar__cabecera {
+    flex-wrap: wrap;
+    margin-bottom: var(--sp-6);
+  }
+  .campana__panel {
+    position: static;
+    width: 100%;
+    max-height: 60vh;
+    box-shadow: none;
+    order: 3;
+  }
+  .campana {
+    display: contents;
+  }
+  .campana__boton {
+    order: 2;
+  }
+}
+
+/* ─── Mi Perfil: "Correos que recibo" ── */
+.correos-recibo__intro {
+  color: var(--color-on-surface-variant);
+  margin-bottom: var(--sp-4);
+}
+.correos-recibo__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.correos-recibo__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--color-outline-variant);
+}
+.correos-recibo__item:first-child {
+  border-top: none;
+}
+.correos-recibo__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.correos-recibo__nombre {
+  font-weight: var(--fw-medium);
+  color: var(--color-on-surface);
+}
+.correos-recibo__detalle {
+  font-size: var(--fs-label);
+  color: var(--color-on-surface-variant);
+}
+/* Interruptor: un checkbox nativo con role="switch" (teclado y lector gratis). */
+.interruptor {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  position: relative;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container-high);
+  border: 2px solid var(--color-outline);
+  cursor: pointer;
+  transition:
+    background var(--transition),
+    border-color var(--transition);
+}
+.interruptor::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--color-outline);
+  transition:
+    transform var(--transition),
+    background var(--transition);
+}
+.interruptor:checked {
+  background: var(--color-primary-container);
+  border-color: var(--color-primary-container);
+}
+.interruptor:checked::after {
+  transform: translateX(20px);
+  background: var(--color-on-primary);
+}
+.interruptor:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+@media (prefers-reduced-motion: reduce) {
+  .interruptor,
+  .interruptor::after {
+    transition: none;
   }
 }

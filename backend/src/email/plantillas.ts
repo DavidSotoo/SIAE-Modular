@@ -26,7 +26,7 @@ export interface CorreoArmado {
   texto: string;
 }
 
-const COLOR_MARCA = '#0b3d91';
+const COLOR_MARCA = '#003366';
 const COLOR_TEXTO = '#1f2937';
 const COLOR_SECUNDARIO = '#4b5563';
 const FUENTE = "Arial, 'Helvetica Neue', Helvetica, sans-serif";

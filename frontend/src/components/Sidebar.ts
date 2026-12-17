@@ -1,6 +1,7 @@
 // Sidebar component — renderiza el menu lateral y el toggle de tema.
 // Acepta la ruta activa para marcarla y el rol para filtrar los links.
 import { cerrarSesion } from '../services/sesion.js';
+import { montarCampana } from './Campana.js';
 
 export interface SidebarLink {
   href: string;
@@ -127,6 +128,9 @@ export function renderTopbar(container: HTMLElement): void {
 // ─── Render ────────────────────────────────────────────────────────────────
 
 export function renderSidebar(container: HTMLElement, activePath: string, rol?: Rol): void {
+  // Cada ruta nueva empieza con el cajon cerrado, fondo incluido (p. ej. al
+  // abrir un aviso de la campana desde el cajon en movil).
+  cerrarCajon();
   container.className = 'sidebar';
   // El contenedor es el landmark de navegacion: asi el logo y el pie (tema,
   // cerrar sesion) quedan dentro de una region, en vez de sueltos fuera de
@@ -135,7 +139,10 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
   container.setAttribute('role', 'navigation');
   container.setAttribute('aria-label', 'Menú lateral');
   container.innerHTML =
+    '<div class="sidebar__cabecera">' +
     '<div class="sidebar__brand"><p class="sidebar__logo">SIAE</p><p>CUCEI · Informática</p></div>' +
+    '<div id="campana-avisos"></div>' +
+    '</div>' +
     '<div class="sidebar__nav">' +
     linksForRol(rol)
       .map(
@@ -164,6 +171,9 @@ export function renderSidebar(container: HTMLElement, activePath: string, rol?: 
     '<a href="#" id="btn-logout">' +
     '<span class="material-symbols-outlined" aria-hidden="true">logout</span><span>Cerrar sesión</span>' +
     '</a></div>';
+
+  // Campana de avisos (se actualiza en cada ruta, que vuelve a pintar el menú).
+  montarCampana(container.querySelector<HTMLElement>('#campana-avisos')!);
 
   // Init toggle state
   const btnTheme = container.querySelector('#btn-theme') as HTMLButtonElement;

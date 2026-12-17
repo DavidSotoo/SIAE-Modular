@@ -8,6 +8,42 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-17 — Notificaciones, Fase 1: campana y correos de servicio
+
+**Rama:** `feat/notificaciones-fase1` (desde `main`). **Migración 011.** Detalle
+en `docs/notificaciones.md`.
+
+- **Qué:** aviso en la app y correo (API de Gmail, cuenta dedicada) para los 6
+  eventos del protocolo y la asesoría. Los avisos se crean dentro de la
+  transacción del cambio de estado; el correo sale después del commit con
+  `waitUntil` y, si no alcanza, lo reintenta una bandeja de salida
+  (`correos_salida`) que procesa un Schedule de Vercel cada 15 min.
+- **Por qué Gmail en Personal mode:** sin dominio ni plan de pago, Gmail API
+  es gratis; en _Testing_ el refresh token vence a los 7 días y una app
+  externa sin verificar tiene pantalla de advertencia y tope de usuarios.
+  Personal mode no tiene ninguna de las tres y basta porque solo autoriza la
+  cuenta que envía. Se usa `fetch` directo (token y `messages.send`) en vez de
+  `googleapis`.
+- **Decisiones:** producción sin Gmail **arranca** y deja los correos
+  pendientes sin contar intentos (las notificaciones no son críticas); Preview
+  con `gmail` **no arranca** (copia de datos reales). Se decide con
+  `VERCEL_ENV`, porque Preview también corre con `NODE_ENV=production`.
+  `advisor_requests` no guardaba quién pidió la asesoría: se agregó
+  `id_alumno_solicitante` (las anteriores avisan a todo el equipo).
+- **Error que ya existía (corregido):** en móvil el fondo oscuro del cajón
+  (`--z-backdrop: 90`) quedaba **encima** del cajón (`--z-drawer: 40`): un toque
+  en un enlace del menú cerraba el cajón en vez de navegar. Ninguna prueba
+  tocaba el cajón abierto. Ahora el cajón va por encima del fondo y cada ruta
+  nueva lo cierra con su fondo.
+- **Verificación:** backend 378 pruebas (61 nuevas: los 6 eventos, rollback,
+  idempotencia, bandeja, cuota, concurrencia, preferencias, 401 del endpoint
+  programado, arranque por entorno, plantillas y proveedor Gmail con `fetch`
+  simulado); e2e 177 (40 nuevas: campana y "Correos que recibo" con axe en
+  claro/oscuro, escritorio y 390 px; plantillas a 600 y 390 px con axe).
+  Capturas en `docs/notificaciones/capturas/`.
+
+---
+
 ## 2026-12-16 — Hallazgos abiertos de la auditoría QA (6, 7, 8, 9, 11 y 12)
 
 **Rama:** `fix/auditoria-pendientes` (desde `main`). Sin migración.

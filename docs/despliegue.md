@@ -375,6 +375,50 @@ una sola transacción. Ese helper se niega a correr con `NODE_ENV=production` o
 si el host de la base contiene `neon.tech`; nada en `backend/src` puede apagar
 el trigger.
 
+## 6 ter. Notificaciones (migración 011 + Gmail)
+
+Avisos en la app (campana) y correos de servicio con la API de Gmail para los
+eventos del protocolo y la asesoría. Detalle completo, Personal mode en Google
+Cloud y el script del refresh token: [`notificaciones.md`](notificaciones.md).
+
+**Orden para producción** (además de la sección 7):
+
+1. **Google Cloud** (con la cuenta de Gmail dedicada): proyecto en Personal
+   mode, cliente _Desktop app_, Gmail API activada, y `npm run gmail:token` en
+   local para obtener el refresh token (solo sale en la terminal).
+2. **Variables en Vercel, proyecto del backend:**
+
+   | Variable                                                        | Production                                   | Preview  |
+   | --------------------------------------------------------------- | -------------------------------------------- | -------- |
+   | `EMAIL_PROVIDER`                                                | `gmail`                                      | `fake`   |
+   | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | las de la cuenta dedicada (Sensitive)        | —        |
+   | `EMAIL_FROM`                                                    | `Avisos SIAE <la-cuenta-dedicada@gmail.com>` | —        |
+   | `APP_URL`                                                       | la URL del frontend (`https://…`, sin ruta)  | la misma |
+   | `CRON_SECRET`                                                   | `openssl rand -hex 32` (Sensitive)           | —        |
+
+   Sin Gmail completo el backend de producción **sí arranca**: los avisos de la
+   app funcionan y los correos esperan `pendiente` (sin contar intentos) hasta
+   configurar y redesplegar; lo avisa en el log. En cambio, con
+   `EMAIL_PROVIDER=gmail` en Preview **no arranca**: el Preview usa una copia de
+   datos reales y nunca debe escribirle a nadie.
+
+3. **Migración en la branch `preview` de Neon** y prueba en la vista previa del
+   PR (campana y _Mi Perfil → Correos que recibo_; con `fake` no sale correo).
+4. **Respaldo** de producción en Neon (`respaldo-antes-011`) y **migración en
+   producción**:
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/011_notificaciones.sql`.
+   Solo agrega tipos, tablas y una columna que admite NULL: convive con el
+   backend anterior.
+5. Merge. Después: en Vercel → _Schedules_ debe aparecer `correos-reintentos`
+   (activo en Production) y en _Cron Jobs_ `/api/interno/mantenimiento-diario`.
+   Lanzar **Run Schedule** una vez y revisar que el log no diga "sin
+   configurar". Verificación con un correo real: ver la lista del PR.
+
+**Revertir:** `database/rollbacks/011_notificaciones_down.sql` (aborta si hay
+avisos, correos, preferencias o solicitudes con alumno solicitante: respaldarlos
+y borrarlos a mano antes). Para solo dejar de enviar correos basta con quitar
+`EMAIL_PROVIDER` (o poner otro valor) y redesplegar.
+
 ## 7. Orden obligatorio de despliegue (todo PR)
 
 **Por qué:** el merge a `main` publica **solo** en producción, backend y
@@ -490,13 +534,15 @@ pendiente corre contra un esquema que no es el suyo.
 
 ### Variables que deben existir también en Preview
 
-| Variable                                                               | En Preview                           |
-| ---------------------------------------------------------------------- | ------------------------------------ |
-| `DATABASE_URL`                                                         | **distinta**: la branch `preview`    |
-| `RETIRO_IP_SALT`                                                       | **distinta**: `openssl rand -hex 32` |
-| `STORAGE_PROVIDER`                                                     | `cloudinary`                         |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | las mismas que en Production         |
-| `JWT_SECRET`, `CORS_ORIGINS`, `NODE_ENV`, `ADMIN_EMAILS`               | como hoy                             |
+| Variable                                                               | En Preview                             |
+| ---------------------------------------------------------------------- | -------------------------------------- |
+| `DATABASE_URL`                                                         | **distinta**: la branch `preview`      |
+| `RETIRO_IP_SALT`                                                       | **distinta**: `openssl rand -hex 32`   |
+| `STORAGE_PROVIDER`                                                     | `cloudinary`                           |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | las mismas que en Production           |
+| `JWT_SECRET`, `CORS_ORIGINS`, `NODE_ENV`, `ADMIN_EMAILS`               | como hoy                               |
+| `EMAIL_PROVIDER`                                                       | `fake` (**nunca** `gmail`: no arranca) |
+| `APP_URL`                                                              | la misma que en Production             |
 
 **Por qué:** las vistas previas corren con `NODE_ENV=production`, igual que
 producción, así que el backend aplica las mismas validaciones al arrancar:
@@ -674,6 +720,12 @@ rotarlo **fuera de horario** (salvo una filtración, que no espera).
 ---
 
 ## Límites que conviene tener presentes
+
+- **Correos: unos 500 al día.** Es el cupo de envío de una cuenta de Gmail
+  normal (ventana móvil de 24 h). Si se agota, los correos esperan 24 h sin
+  contar intento; los avisos de la app no se afectan. El proceso programado
+  corre cada 15 min de 7:00 a 23:00 (Guadalajara): unas 2 000 de las 5 000
+  ejecuciones de Schedules que Hobby da por equipo al mes.
 
 - **Subida máxima 4 MB.** Vercel corta los cuerpos de petición _y de respuesta_
   de sus funciones en 4,5 MB a nivel de infraestructura; no hay forma de
