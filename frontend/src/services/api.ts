@@ -120,6 +120,12 @@ async function requestBlob(path: string): Promise<Blob> {
 
 export const api = {
   get: <T>(path: string, skipAuthRedirect = false) => request<T>(path, undefined, skipAuthRedirect),
+  /**
+   * GET que no depende de la vista en pantalla (p. ej. la campana de la barra
+   * lateral): no se cancela al cambiar de ruta, solo por su propio tiempo límite.
+   */
+  getGlobal: <T>(path: string, skipAuthRedirect = false) =>
+    request<T>(path, { signal: AbortSignal.timeout(15_000) }, skipAuthRedirect),
   post: <T>(path: string, body: unknown, skipAuthRedirect = false) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body) }, skipAuthRedirect),
   put: <T>(path: string, body: unknown, skipAuthRedirect = false) =>

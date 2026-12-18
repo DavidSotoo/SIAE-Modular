@@ -122,15 +122,21 @@ test('un 401 lleva al login una sola vez, sin toasts ni error encima del login',
   // se cuentan peticiones distintas.
   const terminadas = new Set<Request>();
   let con401 = 0;
+  // La campana de avisos de la barra lateral pide /api/notificaciones por su
+  // cuenta (sin redirigir al login): se responde 401 aparte y no se cuenta.
+  const esDeVista = (url: string) => url.includes('/api/') && !url.includes('/api/notificaciones');
   page.on('response', (r) => {
-    if (!r.url().includes('/api/')) return;
+    if (!esDeVista(r.url())) return;
     terminadas.add(r.request());
     if (r.status() === 401) con401 += 1;
   });
   page.on('requestfailed', (r) => {
-    if (r.url().includes('/api/')) terminadas.add(r);
+    if (esDeVista(r.url())) terminadas.add(r);
   });
-  await page.route(/\/api\/(?!auth\/google)/, async (route) => {
+  await page.route(/\/api\/notificaciones/, (route) =>
+    route.fulfill({ status: 401, json: { error: 'Token inválido', code: 'UNAUTHORIZED' } }),
+  );
+  await page.route(/\/api\/(?!auth\/google|notificaciones)/, async (route) => {
     await new Promise<void>((soltar) => {
       retenidas.push(soltar);
       if (retenidas.length === 4) retenidas.forEach((s) => s());

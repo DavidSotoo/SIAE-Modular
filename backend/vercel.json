@@ -2,5 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --include=dev",
   "buildCommand": "npm run build",
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "schedules": {
+    "correos-reintentos": {
+      "schedule": "*/15 7-22 * * *",
+      "timezone": "America/Mexico_City",
+      "path": "/api/interno/correos/procesar",
+      "requestMethod": "POST"
+    }
+  },
+  "crons": [{ "path": "/api/interno/mantenimiento-diario", "schedule": "0 13 * * *" }]
 }

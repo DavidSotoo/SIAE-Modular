@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import pool from '../src/config/db.js';
 import type { Rol } from '../src/models/user.model.js';
 import { borrarHistorialDePrueba } from './limpiezaHistorial.js';
+import { esperarSegundoPlano } from '../src/utils/segundoPlano.js';
 
 export const PDF_BYTES = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n' +
@@ -217,5 +218,8 @@ export async function columnaDeProyecto<T = unknown>(
 }
 
 export async function cerrarPool(): Promise<void> {
+  // Los envíos inmediatos de correo corren después de responder: se esperan
+  // para que no usen el pool ya cerrado.
+  await esperarSegundoPlano();
   await pool.end();
 }

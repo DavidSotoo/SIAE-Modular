@@ -18,13 +18,17 @@ export async function insertStateLog(
   id_usuario_accion: number,
   comentario: string | null,
   client?: pg.PoolClient,
-): Promise<void> {
+): Promise<number> {
   const db = client || pool;
-  await db.query(
+  // Devuelve id_log: identifica el evento en la llave de las notificaciones
+  // (un proyecto puede pasar a 'pendiente' varias veces).
+  const res = await db.query<{ id_log: number }>(
     `INSERT INTO state_logs (id_proyecto, estado_anterior, estado_nuevo, id_usuario_accion, comentario)
-     VALUES ($1, $2, $3, $4, $5)`,
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id_log`,
     [id_proyecto, estado_anterior, estado_nuevo, id_usuario_accion, comentario],
   );
+  return res.rows[0].id_log;
 }
 
 export async function getProjectHistory(id_proyecto: number): Promise<ProjectStateLog[]> {

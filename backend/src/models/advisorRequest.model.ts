@@ -11,6 +11,8 @@ export interface AdvisorRequest {
   id_mentor: number;
   mensaje: string | null;
   estado: AdvisorRequestEstado;
+  /** Alumno que hizo la solicitud; NULL en las anteriores a la migración 011. */
+  id_alumno_solicitante: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -19,6 +21,7 @@ export interface CreateAdvisorRequestData {
   id_proyecto: number;
   id_mentor: number;
   mensaje?: string | null;
+  id_alumno_solicitante: number;
 }
 
 // ─── Queries ───────────────────────────────────────────────────────────────
@@ -62,10 +65,10 @@ export async function createAdvisorRequest(
   data: CreateAdvisorRequestData,
 ): Promise<AdvisorRequest> {
   const res = await client.query<AdvisorRequest>(
-    `INSERT INTO advisor_requests (id_proyecto, id_mentor, mensaje)
-     VALUES ($1, $2, $3)
+    `INSERT INTO advisor_requests (id_proyecto, id_mentor, mensaje, id_alumno_solicitante)
+     VALUES ($1, $2, $3, $4)
      RETURNING *`,
-    [data.id_proyecto, data.id_mentor, data.mensaje ?? null],
+    [data.id_proyecto, data.id_mentor, data.mensaje ?? null, data.id_alumno_solicitante],
   );
   return res.rows[0];
 }

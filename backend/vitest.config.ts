@@ -14,6 +14,7 @@ export default defineConfig({
     // Las pruebas usan siempre el almacenamiento falso, aunque backend/.env
     // tenga STORAGE_PROVIDER=cloudinary: dotenv no pisa variables ya definidas,
     // asi que este valor gana sobre el .env.
-    env: { STORAGE_PROVIDER: 'fake' },
+    // Igual con el correo: nunca sale uno real desde las pruebas.
+    env: { STORAGE_PROVIDER: 'fake', EMAIL_PROVIDER: 'fake', VERCEL_ENV: '' },
   },
 });

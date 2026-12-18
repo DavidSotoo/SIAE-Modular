@@ -20,6 +20,7 @@ export async function postAdvisorRequest(
       id_proyecto,
       req.body,
       req.user!.codigo_cucei!,
+      req.user!.id,
     );
     res.status(201).json(result);
   } catch (err) {

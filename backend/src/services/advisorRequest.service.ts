@@ -13,6 +13,8 @@ import { advisorHasCupo } from '../models/advisor.model.js';
 import { isAlumnoInProject } from '../models/teamRequest.model.js';
 import { findProjectMentorId } from '../models/project.model.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
+import { avisarAsesoriaSolicitada, avisarAsesoriaRespondida } from './notificacion.service.js';
+import { programarEnvio } from './correo.service.js';
 
 export interface CreateAdvisorRequestBody {
   id_mentor: number;
@@ -27,11 +29,14 @@ export interface CreateAdvisorRequestBody {
  * - no existe solicitud pendiente duplicada para el par (proyecto, mentor)
  *
  * @param callerCodigo  codigo_cucei del alumno autenticado (req.user.codigo_cucei)
+ * @param callerId      id del alumno autenticado: se guarda como solicitante
+ *                      para avisarle cuando el mentor responda
  */
 export async function createAdvisorRequestService(
   id_proyecto: number,
   body: CreateAdvisorRequestBody,
   callerCodigo: string,
+  callerId: number,
 ): Promise<AdvisorRequest> {
   if (!body.id_mentor || !Number.isInteger(body.id_mentor)) {
     throw badRequest('id_mentor es requerido y debe ser un entero');
@@ -68,13 +73,23 @@ export async function createAdvisorRequestService(
     );
   }
 
-  return withTransaction(async (client) => {
-    return createAdvisorRequest(client, {
+  const { solicitud, correos } = await withTransaction(async (client) => {
+    const solicitud = await createAdvisorRequest(client, {
       id_proyecto,
       id_mentor: body.id_mentor,
       mensaje: body.mensaje,
+      id_alumno_solicitante: callerId,
     });
+    const correos = await avisarAsesoriaSolicitada(client, {
+      id_solicitud: solicitud.id_solicitud,
+      id_proyecto,
+      id_mentor: body.id_mentor,
+      actor: callerId,
+    });
+    return { solicitud, correos };
   });
+  programarEnvio(correos);
+  return solicitud;
 }
 
 export async function getMentorAdvisorRequests(id_mentor: number): Promise<AdvisorRequest[]> {
@@ -103,7 +118,7 @@ export async function acceptAdvisorRequest(
     throw forbidden('Solo el asesor destinatario puede aceptar la solicitud');
   }
 
-  await withTransaction(async (client) => {
+  const correos = await withTransaction(async (client) => {
     // Bloquear la fila del asesor antes de contar proyectos activos evita que dos
     // aceptaciones concurrentes lean el mismo cupo disponible antes de que alguna escriba
     const tieneCupo = await advisorHasCupo(solicitud.id_mentor, client, true);
@@ -129,7 +144,18 @@ export async function acceptAdvisorRequest(
     // Estado 'cancelada' (no 'rechazada') porque el mentor no las rechazó activamente;
     // simplemente el proyecto ya encontró su asesor
     await cancelPendingAdvisorRequests(client, solicitud.id_proyecto, id_solicitud);
+    // Pendiente para la Fase 2: avisar a los equipos cuyas solicitudes
+    // quedaron 'cancelada' aquí. En la Fase 1 no generan aviso.
+
+    return avisarAsesoriaRespondida(client, {
+      id_solicitud,
+      id_proyecto: solicitud.id_proyecto,
+      id_alumno_solicitante: solicitud.id_alumno_solicitante,
+      aceptada: true,
+      actor: callerUserId,
+    });
   });
+  programarEnvio(correos);
 }
 
 /** Rechaza la solicitud (solo el mentor destinatario). */
@@ -146,7 +172,15 @@ export async function rejectAdvisorRequest(
     throw forbidden('Solo el asesor destinatario puede rechazar la solicitud');
   }
 
-  await withTransaction(async (client) => {
+  const correos = await withTransaction(async (client) => {
     await updateAdvisorRequestEstado(client, id_solicitud, 'rechazada');
+    return avisarAsesoriaRespondida(client, {
+      id_solicitud,
+      id_proyecto: solicitud.id_proyecto,
+      id_alumno_solicitante: solicitud.id_alumno_solicitante,
+      aceptada: false,
+      actor: callerUserId,
+    });
   });
+  programarEnvio(correos);
 }

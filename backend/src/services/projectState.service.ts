@@ -10,6 +10,13 @@ import { insertStateLog, getProjectHistory as getHistoryDb } from '../models/sta
 import { isAlumnoInProject } from '../models/teamRequest.model.js';
 import { getNextFolioSequence, insertFolio } from '../models/folio.model.js';
 import { conflict, forbidden, badRequest, notFound } from '../utils/errors.js';
+import {
+  avisarProtocoloEnviado,
+  avisarCorreccion,
+  avisarValidado,
+  avisarRegistrado,
+} from './notificacion.service.js';
+import { programarEnvio } from './correo.service.js';
 
 async function assertProjectAccess(
   id_proyecto: number,
@@ -81,7 +88,7 @@ export async function submitProtocol(
       throw conflict('El proyecto ya no está en el estado esperado, actualiza la página');
     }
 
-    await insertStateLog(
+    const id_log = await insertStateLog(
       id_proyecto,
       estadoAnterior,
       'pendiente',
@@ -90,7 +97,15 @@ export async function submitProtocol(
       client,
     );
 
+    // Avisos dentro de la misma transacción: si algo falla, no queda ninguno.
+    const correos = await avisarProtocoloEnviado(client, {
+      id_proyecto,
+      id_log,
+      actor: id_usuario,
+    });
+
     await client.query('COMMIT');
+    programarEnvio(correos);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -136,7 +151,7 @@ export async function validateProject(
       throw conflict('El proyecto ya no está en el estado esperado, actualiza la página');
     }
 
-    await insertStateLog(
+    const id_log = await insertStateLog(
       id_proyecto,
       'pendiente',
       'validado',
@@ -145,7 +160,14 @@ export async function validateProject(
       client,
     );
 
+    const correos = await avisarValidado(client, {
+      id_proyecto,
+      id_log,
+      actor: id_mentor_solicitante,
+    });
+
     await client.query('COMMIT');
+    programarEnvio(correos);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -189,7 +211,7 @@ export async function registerProject(
 
     await insertFolio(generatedFolio, id_proyecto, client);
 
-    await insertStateLog(
+    const id_log = await insertStateLog(
       id_proyecto,
       'validado',
       'registrado',
@@ -198,7 +220,15 @@ export async function registerProject(
       client,
     );
 
+    const correos = await avisarRegistrado(client, {
+      id_proyecto,
+      id_log,
+      actor: id_admin,
+      folio: generatedFolio,
+    });
+
     await client.query('COMMIT');
+    programarEnvio(correos);
     return { codigo_folio: generatedFolio };
   } catch (err) {
     await client.query('ROLLBACK');
@@ -238,7 +268,7 @@ export async function rejectProject(
       throw conflict('El proyecto ya no está en el estado esperado, actualiza la página');
     }
 
-    await insertStateLog(
+    const id_log = await insertStateLog(
       id_proyecto,
       'pendiente',
       'correccion',
@@ -247,7 +277,15 @@ export async function rejectProject(
       client,
     );
 
+    const correos = await avisarCorreccion(client, {
+      id_proyecto,
+      id_log,
+      actor: id_mentor_solicitante,
+      comentario: comentario.trim(),
+    });
+
     await client.query('COMMIT');
+    programarEnvio(correos);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

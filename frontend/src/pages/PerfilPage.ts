@@ -17,6 +17,7 @@ import {
 import { mensajeDeError } from '../services/errorMessages.js';
 import { showToast } from '../components/Toast.js';
 import { ChipSelector } from '../components/ChipSelector.js';
+import { montarCorreosQueRecibo } from '../components/CorreosQueRecibo.js';
 import type {
   Skill,
   Area,
@@ -152,8 +153,16 @@ export class PerfilPage {
             </div>
           </div>
         </div>
+        <section data-correos-que-recibo></section>
       </div>
     `;
+    this.montarCorreos();
+  }
+
+  /** "Correos que recibo": en la vista de cualquier rol (no en el formulario). */
+  private montarCorreos() {
+    const seccion = this.container.querySelector<HTMLElement>('[data-correos-que-recibo]');
+    if (seccion) void montarCorreosQueRecibo(seccion);
   }
 
   // ─── VIEW MODE (LinkedIn-style) ──────────────────────────────────────────
@@ -283,8 +292,10 @@ export class PerfilPage {
           <div class="pv-areas-list">${areaChips}</div>
         </div>
 
+        <section data-correos-que-recibo></section>
       </div>
     `;
+    this.montarCorreos();
 
     document.getElementById('edit-profile-btn')!.addEventListener('click', () => {
       this.mode = 'edit';

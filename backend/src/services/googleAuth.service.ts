@@ -12,6 +12,7 @@ import {
   UserRow,
 } from '../models/user.model.js';
 import { badRequest, conflict, forbidden, unauthorized } from '../utils/errors.js';
+import { obtenerCorreosAdmin } from '../config/adminEmails.js';
 
 const ALUMNO_DOMAIN = 'alumnos.udg.mx';
 const MENTOR_DOMAIN = 'academicos.udg.mx';
@@ -24,13 +25,6 @@ const DEFAULT_GOOGLE_CLIENT_ID =
 
 function getGoogleClientId(): string {
   return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
-}
-
-function getAdminEmails(): string[] {
-  return (process.env.ADMIN_EMAILS ?? '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length > 0);
 }
 
 /**
@@ -92,7 +86,7 @@ export async function loginWithGoogle(idToken: string) {
     throw unauthorized('El correo de Google no está verificado');
   }
 
-  const rol = resolveRoleFromGoogleProfile(payload.email, payload.hd, getAdminEmails());
+  const rol = resolveRoleFromGoogleProfile(payload.email, payload.hd, obtenerCorreosAdmin());
   if (!rol) {
     throw forbidden(
       'Tu cuenta debe ser institucional (@alumnos.udg.mx o @academicos.udg.mx) o estar autorizada como administrador',
