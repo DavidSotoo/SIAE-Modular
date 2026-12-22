@@ -62,10 +62,8 @@ async function abrirCampana(page: Page, movil: boolean) {
   return panel;
 }
 
-test.beforeAll(async () => {
-  // Ficha completa y con el consentimiento de los dos (por API: lo que se
-  // prueba aquí son los avisos, no el editor).
-  if (await estadoFicha()) return;
+/** Guarda la ficha completa (la crea, o la regresa a borrador si estaba retirada). */
+async function guardarFicha(): Promise<void> {
   const ids = await conDb(async (db) => {
     const a = await db.query<{ id_area: number }>(
       `SELECT id_area FROM areas_interes WHERE nombre = 'Desarrollo Tecnológico'`,
@@ -85,10 +83,28 @@ test.beforeAll(async () => {
     tecnologias: [ids.skill],
   });
   expect(guardar.status).toBe(200);
+}
+
+/**
+ * Deja la ficha lista para enviarse, venga del estado que venga (primera
+ * vuelta, segunda vuelta o un reintento del CI): completa y con el
+ * consentimiento de los dos. Por API: lo que se prueba aquí son los avisos.
+ */
+async function dejarListaParaEnviar(): Promise<void> {
+  const f = await estadoFicha();
+  if (!f || f.estado === 'retirada') {
+    await guardarFicha();
+  } else if (f.estado === 'publicada' || f.estado === 'en_revision') {
+    // Un integrante revoca: la ficha vuelve a borrador.
+    expect(
+      (await api('companeroAvisos', 'DELETE', '/vitrina/mi-ficha/consentimiento')).status,
+    ).toBe(200);
+  }
   for (const c of ['alumnaAvisos', 'companeroAvisos'] as const) {
     expect((await api(c, 'POST', '/vitrina/mi-ficha/consentimiento')).status).toBe(200);
   }
-});
+  expect(['borrador', 'rechazada']).toContain((await estadoFicha())?.estado);
+}
 
 test.afterAll(async () => {
   // Que la ficha no se quede pública para las demás pruebas de la vitrina.
@@ -103,16 +119,7 @@ for (const movil of [false, true]) {
     if (movil) test.use({ viewport: { width: 390, height: 844 } });
 
     test('el equipo envía su ficha a revisión', async ({ page, iniciarSesion }) => {
-      // Segunda vuelta: la ficha quedó publicada; un integrante revoca y
-      // vuelve a aceptar (regresa a borrador) para poder enviarla otra vez.
-      if ((await estadoFicha())?.estado === 'publicada') {
-        expect(
-          (await api('companeroAvisos', 'DELETE', '/vitrina/mi-ficha/consentimiento')).status,
-        ).toBe(200);
-        expect(
-          (await api('companeroAvisos', 'POST', '/vitrina/mi-ficha/consentimiento')).status,
-        ).toBe(200);
-      }
+      await dejarListaParaEnviar();
       await iniciarSesion('alumnaAvisos');
       await page.goto('/#/mi-vitrina');
       await esperarCarga(page);
@@ -228,7 +235,7 @@ test('un aviso viejo de una ficha que ya no es pública lleva a "Proyecto no enc
   const panel = await abrirCampana(page, false);
   // El aviso de la coordinación (#12) es el más nuevo; el #9 sigue en la lista.
   await expect(
-    panel.getByRole('link', { name: /^La coordinación retiró tu ficha de la vitrina/ }),
+    panel.getByRole('link', { name: /^La coordinación retiró tu ficha de la vitrina/ }).first(),
   ).toBeVisible();
   await panel
     .getByRole('link', { name: new RegExp(`^${TITULO_PUBLICADA}`) })
