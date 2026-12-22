@@ -1,0 +1,263 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_cambios asunto 1`] = `"Tu ficha de la vitrina necesita cambios · SIAE"`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_cambios html 1`] = `
+"<!DOCTYPE html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Tu ficha de la vitrina necesita cambios · SIAE</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+<div role="article" aria-roledescription="correo" aria-label="Tu ficha de la vitrina necesita cambios · SIAE" lang="es" style="background-color:#f3f4f6;padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;border:1px solid #e5e7eb;">
+<tr><td style="padding:18px 28px;background-color:#003366;border-radius:8px 8px 0 0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">SIAE · CUCEI</td></tr>
+<tr><td style="padding:28px;">
+<h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">Tu ficha de la vitrina necesita cambios</h1>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">La ficha «TEST-Sistema de gestión de inventarios» todavía no se aprueba. Corrígela en Mi vitrina y vuelve a enviarla.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Motivo:<br>Agrega capturas de la aplicación funcionando.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
+<a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Ver los cambios pedidos</a>
+</td></tr></table>
+<p style="margin:0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#4b5563;">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="color:#003366;word-break:break-all;">https://siae.ejemplo.invalid/#/mi-vitrina</a></p>
+</td></tr>
+<tr><td style="padding:20px 28px;border-top:1px solid #e5e7eb;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:13px;line-height:1.5;color:#4b5563;">
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas. Puedes elegir qué correos recibes en <a href="https://siae.ejemplo.invalid/#/perfil" style="color:#003366;">Correos que recibo</a> (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_cambios texto 1`] = `
+"Tu ficha de la vitrina necesita cambios
+
+Hola, Ana López:
+
+La ficha «TEST-Sistema de gestión de inventarios» todavía no se aprueba. Corrígela en Mi vitrina y vuelve a enviarla.
+
+Motivo:
+Agrega capturas de la aplicación funcionando.
+
+Ver los cambios pedidos: https://siae.ejemplo.invalid/#/mi-vitrina
+
+—
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas.
+Puedes elegir qué correos recibes en "Correos que recibo" (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_consentimiento_pendiente asunto 1`] = `"Tu equipo espera tu respuesta para publicar su ficha · SIAE"`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_consentimiento_pendiente html 1`] = `
+"<!DOCTYPE html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Tu equipo espera tu respuesta para publicar su ficha · SIAE</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+<div role="article" aria-roledescription="correo" aria-label="Tu equipo espera tu respuesta para publicar su ficha · SIAE" lang="es" style="background-color:#f3f4f6;padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;border:1px solid #e5e7eb;">
+<tr><td style="padding:18px 28px;background-color:#003366;border-radius:8px 8px 0 0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">SIAE · CUCEI</td></tr>
+<tr><td style="padding:28px;">
+<h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">Tu equipo espera tu respuesta para publicar su ficha</h1>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
+<a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Responder en Mi vitrina</a>
+</td></tr></table>
+<p style="margin:0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#4b5563;">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="color:#003366;word-break:break-all;">https://siae.ejemplo.invalid/#/mi-vitrina</a></p>
+</td></tr>
+<tr><td style="padding:20px 28px;border-top:1px solid #e5e7eb;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:13px;line-height:1.5;color:#4b5563;">
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas. Puedes elegir qué correos recibes en <a href="https://siae.ejemplo.invalid/#/perfil" style="color:#003366;">Correos que recibo</a> (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_consentimiento_pendiente texto 1`] = `
+"Tu equipo espera tu respuesta para publicar su ficha
+
+Hola, Ana López:
+
+La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.
+
+Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.
+
+Responder en Mi vitrina: https://siae.ejemplo.invalid/#/mi-vitrina
+
+—
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas.
+Puedes elegir qué correos recibes en "Correos que recibo" (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_en_revision asunto 1`] = `"Ficha por revisar: «TEST-Sistema de gestión de inventarios» · SIAE"`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_en_revision html 1`] = `
+"<!DOCTYPE html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Ficha por revisar: «TEST-Sistema de gestión de inventarios» · SIAE</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+<div role="article" aria-roledescription="correo" aria-label="Ficha por revisar: «TEST-Sistema de gestión de inventarios» · SIAE" lang="es" style="background-color:#f3f4f6;padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;border:1px solid #e5e7eb;">
+<tr><td style="padding:18px 28px;background-color:#003366;border-radius:8px 8px 0 0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">SIAE · CUCEI</td></tr>
+<tr><td style="padding:28px;">
+<h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">Ficha por revisar: «TEST-Sistema de gestión de inventarios»</h1>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">El equipo de «TEST-Sistema de gestión de inventarios» envió su ficha de la vitrina a revisión. Revísala para publicarla o pedir cambios.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
+<a href="https://siae.ejemplo.invalid/#/revisiones-vitrina" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Revisar la ficha</a>
+</td></tr></table>
+<p style="margin:0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#4b5563;">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="https://siae.ejemplo.invalid/#/revisiones-vitrina" style="color:#003366;word-break:break-all;">https://siae.ejemplo.invalid/#/revisiones-vitrina</a></p>
+</td></tr>
+<tr><td style="padding:20px 28px;border-top:1px solid #e5e7eb;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:13px;line-height:1.5;color:#4b5563;">
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas. Puedes elegir qué correos recibes en <a href="https://siae.ejemplo.invalid/#/perfil" style="color:#003366;">Correos que recibo</a> (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_en_revision texto 1`] = `
+"Ficha por revisar: «TEST-Sistema de gestión de inventarios»
+
+Hola, Ana López:
+
+El equipo de «TEST-Sistema de gestión de inventarios» envió su ficha de la vitrina a revisión. Revísala para publicarla o pedir cambios.
+
+Revisar la ficha: https://siae.ejemplo.invalid/#/revisiones-vitrina
+
+—
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas.
+Puedes elegir qué correos recibes en "Correos que recibo" (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_publicada asunto 1`] = `"Tu ficha ya está publicada en la vitrina · SIAE"`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_publicada html 1`] = `
+"<!DOCTYPE html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Tu ficha ya está publicada en la vitrina · SIAE</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+<div role="article" aria-roledescription="correo" aria-label="Tu ficha ya está publicada en la vitrina · SIAE" lang="es" style="background-color:#f3f4f6;padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;border:1px solid #e5e7eb;">
+<tr><td style="padding:18px 28px;background-color:#003366;border-radius:8px 8px 0 0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">SIAE · CUCEI</td></tr>
+<tr><td style="padding:28px;">
+<h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">Tu ficha ya está publicada en la vitrina</h1>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">«TEST-Sistema de gestión de inventarios» ya se ve en la vitrina pública del CUCEI.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Si quieren quitarla, entren a Mi vitrina y usen «Retirar ficha». También deja de ser pública si alguien del equipo revoca su consentimiento.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
+<a href="https://siae.ejemplo.invalid/vitrina/proyectos/test-sistema-de-gestion-de-inventarios" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Ver la ficha publicada</a>
+</td></tr></table>
+<p style="margin:0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#4b5563;">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="https://siae.ejemplo.invalid/vitrina/proyectos/test-sistema-de-gestion-de-inventarios" style="color:#003366;word-break:break-all;">https://siae.ejemplo.invalid/vitrina/proyectos/test-sistema-de-gestion-de-inventarios</a></p>
+</td></tr>
+<tr><td style="padding:20px 28px;border-top:1px solid #e5e7eb;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:13px;line-height:1.5;color:#4b5563;">
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas. Puedes elegir qué correos recibes en <a href="https://siae.ejemplo.invalid/#/perfil" style="color:#003366;">Correos que recibo</a> (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_publicada texto 1`] = `
+"Tu ficha ya está publicada en la vitrina
+
+Hola, Ana López:
+
+«TEST-Sistema de gestión de inventarios» ya se ve en la vitrina pública del CUCEI.
+
+Si quieren quitarla, entren a Mi vitrina y usen «Retirar ficha». También deja de ser pública si alguien del equipo revoca su consentimiento.
+
+Ver la ficha publicada: https://siae.ejemplo.invalid/vitrina/proyectos/test-sistema-de-gestion-de-inventarios
+
+—
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas.
+Puedes elegir qué correos recibes en "Correos que recibo" (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_retirada asunto 1`] = `"La coordinación retiró tu ficha de la vitrina · SIAE"`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_retirada html 1`] = `
+"<!DOCTYPE html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>La coordinación retiró tu ficha de la vitrina · SIAE</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+<div role="article" aria-roledescription="correo" aria-label="La coordinación retiró tu ficha de la vitrina · SIAE" lang="es" style="background-color:#f3f4f6;padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:8px;border:1px solid #e5e7eb;">
+<tr><td style="padding:18px 28px;background-color:#003366;border-radius:8px 8px 0 0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;">SIAE · CUCEI</td></tr>
+<tr><td style="padding:28px;">
+<h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">La coordinación retiró tu ficha de la vitrina</h1>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">La coordinación retiró «TEST-Sistema de gestión de inventarios» de la vitrina pública.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Motivo:<br>Se publicará después del evento.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Pueden editarla en Mi vitrina y enviarla otra vez a revisión.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
+<a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Abrir Mi vitrina</a>
+</td></tr></table>
+<p style="margin:0;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#4b5563;">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="color:#003366;word-break:break-all;">https://siae.ejemplo.invalid/#/mi-vitrina</a></p>
+</td></tr>
+<tr><td style="padding:20px 28px;border-top:1px solid #e5e7eb;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:13px;line-height:1.5;color:#4b5563;">
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas. Puedes elegir qué correos recibes en <a href="https://siae.ejemplo.invalid/#/perfil" style="color:#003366;">Correos que recibo</a> (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #8, #9, #10 y #12 (captura) > ficha_retirada texto 1`] = `
+"La coordinación retiró tu ficha de la vitrina
+
+Hola, Ana López:
+
+La coordinación retiró «TEST-Sistema de gestión de inventarios» de la vitrina pública.
+
+Motivo:
+Se publicará después del evento.
+
+Pueden editarla en Mi vitrina y enviarla otra vez a revisión.
+
+Abrir Mi vitrina: https://siae.ejemplo.invalid/#/mi-vitrina
+
+—
+Este es un correo automático del Sistema Integral de Administración de Equipos Modulares (SIAE) del CUCEI; por favor no lo respondas.
+Puedes elegir qué correos recibes en "Correos que recibo" (Mi Perfil): https://siae.ejemplo.invalid/#/perfil
+"
+`;

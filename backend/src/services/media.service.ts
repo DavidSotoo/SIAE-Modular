@@ -42,6 +42,7 @@ import { obtenerStorage } from '../storage/index.js';
 import { FORMATOS_PERMITIDOS, MAX_BYTES_FOTO } from '../storage/storageProvider.js';
 import { asegurarTransicionMedia } from './vitrinaEstados.service.js';
 import { MAX_FOTOS_FICHA, MAX_POSTERS_FICHA, asegurarPuedeSubirAFicha } from './ficha.service.js';
+import { avisarFotoPorModerar } from './notificacion.service.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 
 /** Fotos por evento; cuentan todas menos las rechazadas. */
@@ -261,10 +262,23 @@ export async function registrarFoto(
       if (idFicha !== null) {
         // Bloquea la ficha y vuelve a validar permiso y limite: dos subidas
         // simultaneas no pueden rebasar 8 fotos + 1 poster.
-        await asegurarPuedeSubirAFicha(idFicha, { id: idUsuario, rol }, client);
+        const ficha = await asegurarPuedeSubirAFicha(idFicha, { id: idUsuario, rol }, client);
         await asegurarCupoFicha(firma.tipo, () =>
           contarMediaActivaDeFicha(idFicha, firma.tipo, client),
         );
+        // #13: la foto del equipo entra a la cola de moderación. Un aviso
+        // por ficha, administrador y día (la llave lleva la fecha).
+        if (estado === 'pendiente') {
+          await avisarFotoPorModerar(client, {
+            ficha: {
+              id_ficha: ficha.id_ficha,
+              id_proyecto: ficha.id_proyecto,
+              nombre: ficha.nombre,
+              slug: ficha.slug,
+            },
+            actor: idUsuario,
+          });
+        }
       } else if (idEvento !== null) {
         asegurarPuedeSubirAEvento(rol);
         const evento = await bloquearEvento(idEvento, client);

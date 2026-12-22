@@ -25,14 +25,23 @@ export interface NuevaAuditoria {
   comentario?: string | null;
 }
 
-export async function insertarAuditoria(a: NuevaAuditoria, client?: pg.PoolClient): Promise<void> {
+/**
+ * Registra una transición y devuelve su id_auditoria: identifica el evento en
+ * las llaves de los avisos (una ficha puede pasar varias veces por un estado).
+ */
+export async function insertarAuditoria(
+  a: NuevaAuditoria,
+  client?: pg.PoolClient,
+): Promise<number> {
   const db = client ?? pool;
-  await db.query(
+  const res = await db.query<{ id_auditoria: number }>(
     `INSERT INTO vitrina_auditoria
        (entidad, id_entidad, estado_anterior, estado_nuevo, id_usuario_accion, comentario)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id_auditoria`,
     [a.entidad, a.idEntidad, a.estadoAnterior, a.estadoNuevo, a.idUsuario, a.comentario ?? null],
   );
+  return res.rows[0].id_auditoria;
 }
 
 export async function historialDe(

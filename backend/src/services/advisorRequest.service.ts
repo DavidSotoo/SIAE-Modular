@@ -13,7 +13,11 @@ import { advisorHasCupo } from '../models/advisor.model.js';
 import { isAlumnoInProject } from '../models/teamRequest.model.js';
 import { findProjectMentorId } from '../models/project.model.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
-import { avisarAsesoriaSolicitada, avisarAsesoriaRespondida } from './notificacion.service.js';
+import {
+  avisarAsesoriaSolicitada,
+  avisarAsesoriaRespondida,
+  avisarSolicitudesCanceladas,
+} from './notificacion.service.js';
 import { programarEnvio } from './correo.service.js';
 
 export interface CreateAdvisorRequestBody {
@@ -104,6 +108,7 @@ export async function getMentorAdvisorRequests(id_mentor: number): Promise<Advis
  * 4. Si ya había mentor (rowCount=0), lanza conflict y hace rollback
  * 5. Marca la solicitud como 'aceptada'
  * 6. Cancela las demás solicitudes pendientes del proyecto con estado='cancelada'
+ *    y avisa (solo en la app) a los mentores que las tenían en su bandeja
  */
 export async function acceptAdvisorRequest(
   id_solicitud: number,
@@ -143,9 +148,16 @@ export async function acceptAdvisorRequest(
 
     // Estado 'cancelada' (no 'rechazada') porque el mentor no las rechazó activamente;
     // simplemente el proyecto ya encontró su asesor
-    await cancelPendingAdvisorRequests(client, solicitud.id_proyecto, id_solicitud);
-    // Pendiente para la Fase 2: avisar a los equipos cuyas solicitudes
-    // quedaron 'cancelada' aquí. En la Fase 1 no generan aviso.
+    const canceladas = await cancelPendingAdvisorRequests(
+      client,
+      solicitud.id_proyecto,
+      id_solicitud,
+    );
+    await avisarSolicitudesCanceladas(client, {
+      id_proyecto: solicitud.id_proyecto,
+      canceladas,
+      actor: callerUserId,
+    });
 
     return avisarAsesoriaRespondida(client, {
       id_solicitud,

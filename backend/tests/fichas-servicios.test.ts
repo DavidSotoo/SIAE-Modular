@@ -16,7 +16,6 @@ import {
   quitarConsentimiento,
   rechazarFicha,
   retirarMiFicha,
-  type EntradaFicha,
 } from '../src/services/ficha.service.js';
 import {
   buscarFichas,
@@ -33,7 +32,17 @@ import { TRANSICIONES_FICHA } from '../src/services/vitrinaEstados.service.js';
 import { historialDe } from '../src/models/vitrinaAuditoria.model.js';
 import { obtenerStorage } from '../src/storage/index.js';
 import { FakeStorageProvider } from '../src/storage/fake.provider.js';
-import { CODES, PNG_1X1, cerrarPool, limpiarDatosDePrueba, sembrarUsuarios } from './helpers.js';
+import {
+  CODES,
+  PNG_1X1,
+  cerrarPool,
+  crearProyecto,
+  fichaCompleta,
+  idDeArea,
+  idDeSkill,
+  limpiarDatosDePrueba,
+  sembrarUsuarios,
+} from './helpers.js';
 
 const fake = obtenerStorage() as FakeStorageProvider;
 
@@ -44,65 +53,6 @@ let idM2: number;
 const admin = () => ({ id: idAdmin, rol: 'admin' as const });
 const mentor1 = () => ({ id: idM1, rol: 'mentor' as const });
 const mentor2 = () => ({ id: idM2, rol: 'mentor' as const });
-
-/** Proyecto de prueba con integrantes (el primero es líder) y mentor. */
-async function crearProyecto(
-  titulo: string,
-  codigos: string[],
-  idMentor: number | null,
-  estado = 'registrado',
-): Promise<number> {
-  const p = await pool.query<{ id_proyecto: number }>(
-    `INSERT INTO projects (titulo, descripcion, estado_actual, id_mentor)
-     VALUES ($1, 'Proyecto de prueba de la vitrina.', $2, $3) RETURNING id_proyecto`,
-    [titulo, estado, idMentor],
-  );
-  const id = p.rows[0].id_proyecto;
-  for (const [i, codigo] of codigos.entries()) {
-    await pool.query(
-      `INSERT INTO project_members (id_proyecto, codigo_alumno, es_lider) VALUES ($1, $2, $3)`,
-      [id, codigo, i === 0],
-    );
-  }
-  if (estado === 'registrado') {
-    await pool.query(`INSERT INTO folios (codigo_folio, id_proyecto) VALUES ($1, $2)`, [
-      `TEST-${id}`,
-      id,
-    ]);
-  }
-  return id;
-}
-
-async function idDeSkill(nombre: string): Promise<number> {
-  const r = await pool.query<{ id_skill: number }>(
-    `INSERT INTO skills (nombre, tipo) VALUES ($1, 'hard')
-     ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id_skill`,
-    [nombre],
-  );
-  return r.rows[0].id_skill;
-}
-
-async function idDeArea(): Promise<number> {
-  const r = await pool.query<{ id_area: number }>(
-    `INSERT INTO areas_interes (nombre) VALUES ('Desarrollo Tecnológico')
-     ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id_area`,
-  );
-  return r.rows[0].id_area;
-}
-
-async function fichaCompleta(parcial: Partial<EntradaFicha> = {}): Promise<EntradaFicha> {
-  return {
-    nombre: 'TEST-Sistema de gestión de inventarios',
-    resumen: 'Inventario en tiempo real para laboratorios del CUCEI.',
-    problema: 'Los laboratorios pierden material por no saber qué hay ni dónde.',
-    solucion: 'Una aplicación web con lector de códigos y alertas de faltantes.',
-    id_area: await idDeArea(),
-    ciclo: '2026B',
-    repo_url: 'https://github.com/ejemplo/inventarios',
-    tecnologias: [await idDeSkill('TypeScript')],
-    ...parcial,
-  };
-}
 
 /** Equipo A1 + A2 con mentor M1 y la ficha en revisión, lista para aprobar. */
 async function fichaEnRevision(): Promise<number> {

@@ -11,6 +11,8 @@
 //   - Revocar con la ficha en revisión o publicada la regresa a borrador en la
 //     misma transacción, con la fila de la ficha bloqueada.
 // Toda transición queda en vitrina_auditoria (entidad 'ficha').
+//   - Los avisos (notificacion.service) van en la misma transacción que el
+//     cambio; sus correos se programan después del COMMIT.
 import type pg from 'pg';
 import { withTransaction } from '../config/db.js';
 import {
@@ -68,6 +70,18 @@ import type { Rol } from '../models/user.model.js';
 import { asegurarTransicionFicha } from './vitrinaEstados.service.js';
 import { elegirSlugLibre, esChoqueDeSlug, generarSlugBase } from './slug.service.js';
 import { normalizarTexto, validarCiclo } from './vitrinaValidacion.service.js';
+import {
+  avisarConsentimientoPendiente,
+  avisarFichaCambios,
+  avisarFichaEnRevision,
+  avisarFichaPublicada,
+  avisarFichaRetirada,
+  avisarFichaRevocada,
+  omitirConsentimientoPendienteSuperado,
+  omitirCorreosDeFichaSuperados,
+  type FichaParaAviso,
+} from './notificacion.service.js';
+import { programarEnvio } from './correo.service.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 
 // ─── Constantes ────────────────────────────────────────────────────────────
@@ -314,14 +328,24 @@ async function validarDatos(
   };
 }
 
-/** Lo mínimo para que una ficha se pueda revisar y publicar. */
-function asegurarFichaCompleta(f: FichaRow): void {
+type CamposMinimos = Pick<FichaRow, 'resumen' | 'problema' | 'solucion' | 'id_area' | 'ciclo'>;
+
+/**
+ * Lo mínimo para que una ficha se pueda revisar y publicar. Es la única
+ * lista: la usan el envío a revisión y el aviso de consentimiento (#7).
+ */
+function camposFaltantes(f: CamposMinimos): string[] {
   const faltan: string[] = [];
   if (!f.resumen) faltan.push('resumen');
   if (!f.problema) faltan.push('problema');
   if (!f.solucion) faltan.push('solución');
   if (f.id_area === null) faltan.push('área');
   if (!f.ciclo) faltan.push('ciclo');
+  return faltan;
+}
+
+function asegurarFichaCompleta(f: CamposMinimos): void {
+  const faltan = camposFaltantes(f);
   if (faltan.length > 0) {
     throw new AppError(
       `Completa estos campos antes de enviar: ${faltan.join(', ')}`,
@@ -334,6 +358,7 @@ function asegurarFichaCompleta(f: FichaRow): void {
 
 // ─── Utilidades internas ───────────────────────────────────────────────────
 
+/** Devuelve el id_auditoria (identifica el evento en las llaves de los avisos). */
 async function auditar(
   idFicha: number,
   de: EstadoFicha | null,
@@ -341,8 +366,8 @@ async function auditar(
   idUsuario: number,
   comentario: string | null,
   client: pg.PoolClient,
-): Promise<void> {
-  await insertarAuditoria(
+): Promise<number> {
+  return insertarAuditoria(
     {
       entidad: 'ficha',
       idEntidad: idFicha,
@@ -355,17 +380,17 @@ async function auditar(
   );
 }
 
-/** Valida la transición, la aplica y la audita. */
+/** Valida la transición, la aplica y la audita. Devuelve el id_auditoria. */
 async function transicionar(
   ficha: FichaRow,
   cambio: CambioEstadoFicha,
   idUsuario: number,
   comentario: string | null,
   client: pg.PoolClient,
-): Promise<void> {
+): Promise<number> {
   asegurarTransicionFicha(ficha.estado_publicacion, cambio.estado);
   await cambiarEstadoFicha(ficha.id_ficha, cambio, client);
-  await auditar(
+  return auditar(
     ficha.id_ficha,
     ficha.estado_publicacion,
     cambio.estado,
@@ -478,6 +503,10 @@ async function aFichaDeEquipo(f: FichaRow): Promise<FichaDeEquipo> {
   };
 }
 
+function paraAviso(f: FichaRow): FichaParaAviso {
+  return { id_ficha: f.id_ficha, id_proyecto: f.id_proyecto, nombre: f.nombre, slug: f.slug };
+}
+
 function aIntegranteVisible(i: IntegranteConsentimientoRow, idYo: number): IntegranteVisible {
   return {
     nombre: i.nombre,
@@ -523,7 +552,16 @@ export async function obtenerMiFicha(idUsuario: number): Promise<MiFicha> {
 export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): Promise<MiFicha> {
   const { datos, tecnologias } = await validarDatos(entrada);
 
-  await conReintentoDeSlug(() =>
+  /**
+   * #7: con la ficha ya completa (misma regla que el envío), avisa a quien
+   * no ha respondido. Con la ficha incompleta todavía no hay nada que aceptar.
+   */
+  const avisarSiCompleta = (ficha: FichaParaAviso, client: pg.PoolClient) =>
+    camposFaltantes(datos).length > 0
+      ? Promise.resolve([])
+      : avisarConsentimientoPendiente(client, { ficha, version: versionAviso(), actor: idUsuario });
+
+  const correos = await conReintentoDeSlug(() =>
     withTransaction(async (client) => {
       const proyecto = await proyectoDelAlumno(idUsuario, client);
       asegurarRegistrado(proyecto);
@@ -541,7 +579,7 @@ export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): 
           'Ficha creada por el equipo',
           client,
         );
-        return;
+        return avisarSiCompleta(paraAviso(nueva), client);
       }
 
       if (actual.estado_publicacion === 'retirada') {
@@ -557,14 +595,16 @@ export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): 
       }
       await actualizarDatosFicha(actual.id_ficha, slug, datos, client);
       await reemplazarTecnologias(actual.id_ficha, tecnologias, client);
+      return avisarSiCompleta({ ...paraAviso(actual), nombre: datos.nombre, slug }, client);
     }),
   );
+  programarEnvio(correos);
   return obtenerMiFicha(idUsuario);
 }
 
 /** borrador | rechazada -> en_revision, con la ficha completa y todo el equipo de acuerdo. */
 export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
-  await withTransaction(async (client) => {
+  const correos = await withTransaction(async (client) => {
     const proyecto = await proyectoDelAlumno(idUsuario, client);
     asegurarRegistrado(proyecto);
     const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
@@ -572,14 +612,20 @@ export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
     asegurarTransicionFicha(ficha.estado_publicacion, 'en_revision');
     asegurarFichaCompleta(ficha);
     await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
-    await transicionar(
+    const idAuditoria = await transicionar(
       ficha,
       { estado: 'en_revision', motivoRechazo: null },
       idUsuario,
       'Enviada a revisión por el equipo',
       client,
     );
+    return avisarFichaEnRevision(client, {
+      ficha: paraAviso(ficha),
+      id_auditoria: idAuditoria,
+      actor: idUsuario,
+    });
   });
+  programarEnvio(correos);
   return obtenerMiFicha(idUsuario);
 }
 
@@ -602,6 +648,9 @@ export async function retirarMiFicha(idUsuario: number, motivo?: string | null):
       comentario ? `Retirada por el equipo: ${comentario}` : 'Retirada por el equipo',
       client,
     );
+    // Sin aviso (lo decidió el propio equipo), pero los correos #8-#10
+    // pendientes de esta ficha ya no corresponden.
+    await omitirCorreosDeFichaSuperados(client, ficha.id_ficha);
   });
   return obtenerMiFicha(idUsuario);
 }
@@ -620,6 +669,7 @@ export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
     const version = versionAviso();
     await otorgarConsentimiento(idUsuario, ficha.id_ficha, version, client);
     await registrarEventoConsentimiento(idUsuario, ficha.id_ficha, 'otorgado', version, client);
+    await omitirConsentimientoPendienteSuperado(client, ficha.id_ficha, idUsuario);
   });
   return obtenerMiFicha(idUsuario);
 }
@@ -647,14 +697,22 @@ export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> 
       versionRevocada,
       client,
     );
-    if (ficha.estado_publicacion === 'en_revision' || ficha.estado_publicacion === 'publicada') {
-      await transicionar(
+    await omitirConsentimientoPendienteSuperado(client, ficha.id_ficha, idUsuario);
+    const anterior = ficha.estado_publicacion;
+    if (anterior === 'en_revision' || anterior === 'publicada') {
+      const idAuditoria = await transicionar(
         ficha,
         { estado: 'borrador', aprobadaPor: null },
         idUsuario,
         'Un integrante revocó su consentimiento: la ficha deja de ser pública',
         client,
       );
+      await avisarFichaRevocada(client, {
+        ficha: paraAviso(ficha),
+        id_auditoria: idAuditoria,
+        actor: idUsuario,
+        estadoAnterior: anterior,
+      });
     }
   });
   return obtenerMiFicha(idUsuario);
@@ -748,20 +806,28 @@ export async function aprobarFicha(
   idFicha: number,
   actor: Actor,
 ): Promise<{ id_ficha: number; estado: EstadoFicha; slug: string }> {
-  return withTransaction(async (client) => {
+  const { resultado, correos } = await withTransaction(async (client) => {
     const { ficha, proyecto } = await fichaParaRevisar(idFicha, actor, client);
     asegurarTransicionFicha(ficha.estado_publicacion, 'publicada');
     asegurarRegistrado(proyecto);
     await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
-    await transicionar(
+    const idAuditoria = await transicionar(
       ficha,
       { estado: 'publicada', aprobadaPor: actor.id, motivoRechazo: null, marcarPublicada: true },
       actor.id,
       actor.rol === 'admin' ? 'Aprobada por la coordinación' : 'Aprobada por el mentor',
       client,
     );
-    return { id_ficha: ficha.id_ficha, estado: 'publicada', slug: ficha.slug };
+    const correos = await avisarFichaPublicada(client, {
+      ficha: paraAviso(ficha),
+      id_auditoria: idAuditoria,
+      actor: actor.id,
+    });
+    const resultado = { id_ficha: ficha.id_ficha, estado: 'publicada' as const, slug: ficha.slug };
+    return { resultado, correos };
   });
+  programarEnvio(correos);
+  return resultado;
 }
 
 /** en_revision -> rechazada. El motivo es obligatorio y lo ve el equipo. */
@@ -780,17 +846,25 @@ export async function rechazarFicha(
   if (texto.length > MAX_MOTIVO) {
     throw badRequest(`El motivo no puede pasar de ${MAX_MOTIVO} caracteres`, 'MOTIVO_INVALIDO');
   }
-  return withTransaction(async (client) => {
+  const { resultado, correos } = await withTransaction(async (client) => {
     const { ficha } = await fichaParaRevisar(idFicha, actor, client);
-    await transicionar(
+    const idAuditoria = await transicionar(
       ficha,
       { estado: 'rechazada', motivoRechazo: texto },
       actor.id,
       texto,
       client,
     );
-    return { id_ficha: ficha.id_ficha, estado: 'rechazada' };
+    const correos = await avisarFichaCambios(client, {
+      ficha: paraAviso(ficha),
+      id_auditoria: idAuditoria,
+      actor: actor.id,
+      motivo: texto,
+    });
+    return { resultado: { id_ficha: ficha.id_ficha, estado: 'rechazada' as const }, correos };
   });
+  programarEnvio(correos);
+  return resultado;
 }
 
 // ─── Coordinación ──────────────────────────────────────────────────────────
@@ -870,7 +944,8 @@ export async function accionCoordinacion(
   comentario: string | null | undefined,
   actor: Actor,
 ): Promise<FichaRow> {
-  return withTransaction(async (client) => {
+  let correos: number[] = [];
+  const resultado = await withTransaction(async (client) => {
     const ficha = await bloquearFicha(idFicha, client);
     if (!ficha) throw notFound('Ficha no encontrada');
 
@@ -881,13 +956,19 @@ export async function accionCoordinacion(
         `El motivo no puede pasar de ${MAX_MOTIVO} caracteres`,
         'MOTIVO_INVALIDO',
       );
-      await transicionar(
+      const idAuditoria = await transicionar(
         ficha,
         { estado: 'retirada' },
         actor.id,
         texto ? `Retirada por la coordinación: ${texto}` : 'Retirada por la coordinación',
         client,
       );
+      correos = await avisarFichaRetirada(client, {
+        ficha: paraAviso(ficha),
+        id_auditoria: idAuditoria,
+        actor: actor.id,
+        motivo: texto,
+      });
     } else if (accion === 'restaurar') {
       if (!ficha.es_historico) {
         throw conflict(
@@ -917,6 +998,8 @@ export async function accionCoordinacion(
     }
     return (await obtenerFicha(idFicha, client))!;
   });
+  programarEnvio(correos);
+  return resultado;
 }
 
 /**

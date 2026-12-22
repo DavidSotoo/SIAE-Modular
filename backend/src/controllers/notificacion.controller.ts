@@ -6,7 +6,7 @@ import {
   listarPreferencias,
   guardarPreferencia,
 } from '../services/notificacion.service.js';
-import type { TipoFase1 } from '../config/notificaciones.js';
+import type { TipoConCorreo } from '../config/notificaciones.js';
 
 // Todo usa req.user.id: nunca se acepta un id de usuario del cliente.
 
@@ -47,7 +47,7 @@ export async function getPreferenciasHandler(req: Request, res: Response, next: 
 
 export async function putPreferenciaHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const tipo = req.params.tipo as TipoFase1; // ya validado con zod
+    const tipo = req.params.tipo as TipoConCorreo; // ya validado con zod
     const { correo } = req.body as { correo: boolean };
     await guardarPreferencia(req.user!.id, tipo, correo);
     res.json({ tipo, correo });

@@ -9,15 +9,22 @@
 // - Quien hace la acción no se notifica.
 // - Llave única por evento y persona: el mismo evento no genera dos avisos.
 // - Títulos y cuerpos sin correos ni códigos de alumno; el comentario del
-//   mentor se recorta a 500 caracteres (y se escapa al armar el correo).
+//   mentor y los motivos se recortan a 500 caracteres (y se escapan al
+//   armar el correo).
+// - Correos superados: cuando un cambio deja sin sentido un correo que aún
+//   no sale (p. ej. "tu ficha está publicada" y alguien la regresó a
+//   borrador), ese correo pasa a 'omitido' en la misma transacción, ANTES de
+//   crear los avisos nuevos. El aviso de la app no se toca.
 import pg from 'pg';
 import { obtenerCorreosAdmin } from '../config/adminEmails.js';
 import {
   MAX_CUERPO,
   MAX_TITULO,
-  TIPOS_FASE1,
+  TIPOS_CON_CORREO,
+  diaLocal,
   esRutaInterna,
-  type TipoFase1,
+  tieneCorreo,
+  type TipoConCorreo,
   type TipoNotificacion,
 } from '../config/notificaciones.js';
 import {
@@ -34,6 +41,8 @@ import {
   upsertPreferencia,
   type NotificacionFila,
 } from '../models/notificacion.model.js';
+import { omitirSuperados } from '../models/correoSalida.model.js';
+import { integrantesConConsentimiento } from '../models/consentimiento.model.js';
 import { notFound } from '../utils/errors.js';
 import { registrar } from '../utils/registro.js';
 
@@ -41,6 +50,9 @@ const RUTA_MENTOR = '#/mentor';
 const RUTA_PROYECTO = '#/proyecto';
 const RUTA_ADMIN = '#/admin';
 const RUTA_ASESORES = '#/asesores';
+const RUTA_MI_VITRINA = '#/mi-vitrina';
+const RUTA_REVISIONES_VITRINA = '#/revisiones-vitrina';
+const RUTA_MODERACION = '#/admin/moderacion';
 
 /** Recorta a `max` caracteres (contando el "…"), sin espacios sobrantes. */
 export function recortar(texto: string, max: number): string {
@@ -61,6 +73,12 @@ interface Aviso {
   enlace: string;
   /** Identifica el evento; la llave final agrega el usuario. */
   evento: string;
+  /** Solo aviso en la app, sin fila en la bandeja de correos. */
+  soloApp?: boolean;
+}
+
+function llave(tipo: TipoNotificacion, evento: string, id_usuario: number): string {
+  return `${tipo}:${evento}:u${id_usuario}`;
 }
 
 /**
@@ -74,6 +92,9 @@ async function crearAvisos(
   aviso: Aviso,
 ): Promise<number[]> {
   if (!esRutaInterna(aviso.enlace)) throw new Error('Enlace de notificación no interno');
+  // Un tipo con correo puede ir solo en la app (p. ej. una solicitud
+  // cancelada); uno solo de app nunca lleva correo.
+  const conCorreo = !aviso.soloApp && tieneCorreo(aviso.tipo);
   const titulo = recortar(aviso.titulo, MAX_TITULO);
   const cuerpo = recortar(aviso.cuerpo, MAX_CUERPO);
   const unicos = [...new Set(destinatarios)].filter((id) => id !== actor);
@@ -85,9 +106,13 @@ async function crearAvisos(
       titulo,
       cuerpo,
       enlace: aviso.enlace,
-      llave: `${aviso.tipo}:${aviso.evento}:u${id_usuario}`,
+      llave: llave(aviso.tipo, aviso.evento, id_usuario),
     });
     if (id === null) continue; // ya existía: mismo evento, misma persona
+    if (!conCorreo) {
+      registrar(`[aviso] id=${id} tipo=${aviso.tipo} correo=no_aplica`);
+      continue;
+    }
     const correo = await insertCorreoSalida(client, id, id_usuario, aviso.tipo);
     registrar(`[aviso] id=${id} tipo=${aviso.tipo} correo=${correo.estado}`);
     if (correo.estado === 'pendiente') pendientes.push(correo.id);
@@ -232,6 +257,300 @@ export async function avisarAsesoriaRespondida(
   });
 }
 
+/**
+ * Solicitudes canceladas porque el proyecto ya consiguió asesor: avisa (solo
+ * en la app) a cada mentor que la tenía en su bandeja, y omite el correo #5
+ * de esa solicitud si todavía no salía. Al alumno no: ya recibe el #6. Se
+ * reutiliza el tipo asesoria_solicitada; como este aviso nunca lleva correo,
+ * el interruptor de ese tipo no le afecta.
+ */
+export async function avisarSolicitudesCanceladas(
+  client: pg.PoolClient,
+  e: {
+    id_proyecto: number;
+    canceladas: { id_solicitud: number; id_mentor: number }[];
+    actor: number;
+  },
+): Promise<void> {
+  if (e.canceladas.length === 0) return;
+  await omitirSuperados(
+    client,
+    e.canceladas.map((c) =>
+      escaparLike(llave('asesoria_solicitada', `solicitud${c.id_solicitud}`, c.id_mentor)),
+    ),
+  );
+  const p = await proyecto(client, e.id_proyecto);
+  for (const c of e.canceladas) {
+    await crearAvisos(client, [c.id_mentor], e.actor, {
+      tipo: 'asesoria_solicitada',
+      titulo: 'Solicitud de asesoría cancelada',
+      cuerpo: `El equipo de ${nombreProyecto(p.titulo, 200)} ya tiene asesor, así que su solicitud quedó cancelada. No tienes que hacer nada.`,
+      enlace: RUTA_MENTOR,
+      evento: `cancelada${c.id_solicitud}`,
+      soloApp: true,
+    });
+  }
+}
+
+// ─── Eventos de la vitrina ─────────────────────────────────────────────────
+//
+// Las fichas históricas (id_proyecto NULL) no tienen equipo con cuenta ni
+// mentor: no generan avisos. Las llaves de las transiciones usan el
+// id_auditoria (una ficha puede pasar varias veces por el mismo estado).
+
+/** Lo que los avisos necesitan de la ficha (lo pasa ficha.service, ya bloqueada). */
+export interface FichaParaAviso {
+  id_ficha: number;
+  id_proyecto: number | null;
+  nombre: string;
+  slug: string;
+}
+
+/** Escapa los comodines de LIKE ("\" es el escape por defecto de Postgres). */
+export function escaparLike(texto: string): string {
+  return texto.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/**
+ * Patrón LIKE de las llaves de un tipo en una ficha: "tipo:f12:%". Los dos
+ * puntos después del id evitan que la ficha 1 coincida con la 12.
+ */
+function patronFicha(tipo: TipoNotificacion, id_ficha: number): string {
+  return `${escaparLike(`${tipo}:f${id_ficha}:`)}%`;
+}
+
+function eventoFicha(id_ficha: number, id_auditoria: number): string {
+  return `f${id_ficha}:a${id_auditoria}`;
+}
+
+/** Los avisos con límite diario (#7 y #13) llevan el día de Guadalajara en la llave. */
+function eventoFichaDelDia(id_ficha: number): string {
+  return `f${id_ficha}:d${diaLocal()}`;
+}
+
+const TIPOS_SUPERADOS_POR_CAMBIO: readonly TipoNotificacion[] = [
+  'ficha_en_revision',
+  'ficha_publicada',
+  'ficha_cambios',
+];
+
+/**
+ * La ficha cambió de estado (aprobar, rechazar, revocar o retirar): los
+ * correos #8, #9 y #10 anteriores de ESA ficha que sigan pendientes ya no
+ * corresponden. Va antes de crear el aviso nuevo de la transición, así nunca
+ * toca el correo recién creado.
+ */
+export async function omitirCorreosDeFichaSuperados(
+  client: pg.PoolClient,
+  id_ficha: number,
+): Promise<number> {
+  return omitirSuperados(
+    client,
+    TIPOS_SUPERADOS_POR_CAMBIO.map((t) => patronFicha(t, id_ficha)),
+  );
+}
+
+/** La persona aceptó o revocó: su propio #7 pendiente de esa ficha ya no aplica. */
+export async function omitirConsentimientoPendienteSuperado(
+  client: pg.PoolClient,
+  id_ficha: number,
+  id_usuario: number,
+): Promise<number> {
+  return omitirSuperados(client, [
+    patronFicha('ficha_consentimiento_pendiente', id_ficha) + escaparLike(`:u${id_usuario}`),
+  ]);
+}
+
+function nombreFicha(f: FichaParaAviso, max = 70): string {
+  return nombreProyecto(f.nombre, max);
+}
+
+/** Intro + "Motivo:" + motivo recortado para que todo el cuerpo quepa en 500. */
+function conMotivo(intro: string, motivo: string, cierre = ''): string {
+  const etiqueta = `${intro}\n\nMotivo:\n`;
+  const disponible = Math.max(0, MAX_CUERPO - etiqueta.length - cierre.length);
+  return etiqueta + recortar(motivo, disponible) + cierre;
+}
+
+/**
+ * 7. Se crea o edita la ficha, ya completa, y faltan consentimientos: avisa a
+ * quienes no han respondido a la versión vigente del aviso. Quien revocó ya
+ * decidió y no recibe nada. Máximo uno por ficha y persona al día.
+ */
+export async function avisarConsentimientoPendiente(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; version: string; actor: number },
+): Promise<number[]> {
+  if (e.ficha.id_proyecto === null) return [];
+  const integrantes = await integrantesConConsentimiento(
+    e.ficha.id_proyecto,
+    e.ficha.id_ficha,
+    e.version,
+    client,
+  );
+  const sinResponder = integrantes
+    .filter((i) => !i.vigente && i.revocado_en === null)
+    .map((i) => i.id_usuario);
+  if (sinResponder.length === 0) return [];
+  return crearAvisos(client, sinResponder, e.actor, {
+    tipo: 'ficha_consentimiento_pendiente',
+    titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
+    cuerpo:
+      `La ficha ${nombreFicha(e.ficha, 100)} está lista y falta tu consentimiento ` +
+      `(aviso versión ${e.version}). Si aceptas, se publicaría en la vitrina pública del CUCEI ` +
+      'con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; ' +
+      'nunca tu correo ni tu código de alumno.\n\n' +
+      'Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. ' +
+      'Si aceptas, puedes revocarlo cuando quieras.',
+    enlace: RUTA_MI_VITRINA,
+    evento: eventoFichaDelDia(e.ficha.id_ficha),
+  });
+}
+
+/** 8. El equipo envía la ficha a revisión: avisa al mentor asignado. */
+export async function avisarFichaEnRevision(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; id_auditoria: number; actor: number },
+): Promise<number[]> {
+  if (e.ficha.id_proyecto === null) return [];
+  const p = await proyecto(client, e.ficha.id_proyecto);
+  if (p.id_mentor === null) {
+    registrar(`[aviso] tipo=ficha_en_revision sin_mentor ficha=${e.ficha.id_ficha}`);
+    return [];
+  }
+  return crearAvisos(client, [p.id_mentor], e.actor, {
+    tipo: 'ficha_en_revision',
+    titulo: `Ficha por revisar: ${nombreFicha(e.ficha)}`,
+    cuerpo: `El equipo de ${nombreFicha(e.ficha, 200)} envió su ficha de la vitrina a revisión. Revísala para publicarla o pedir cambios.`,
+    enlace: RUTA_REVISIONES_VITRINA,
+    evento: eventoFicha(e.ficha.id_ficha, e.id_auditoria),
+  });
+}
+
+/** 9. Se aprueba (mentor o coordinación): avisa a los integrantes con el enlace público. */
+export async function avisarFichaPublicada(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; id_auditoria: number; actor: number },
+): Promise<number[]> {
+  await omitirCorreosDeFichaSuperados(client, e.ficha.id_ficha);
+  if (e.ficha.id_proyecto === null) return [];
+  const integrantes = await findIdsIntegrantes(client, e.ficha.id_proyecto);
+  return crearAvisos(client, integrantes, e.actor, {
+    tipo: 'ficha_publicada',
+    titulo: 'Tu ficha ya está publicada en la vitrina',
+    cuerpo:
+      `${nombreFicha(e.ficha, 200)} ya se ve en la vitrina pública del CUCEI.\n\n` +
+      'Si quieren quitarla, entren a Mi vitrina y usen «Retirar ficha». También deja de ser ' +
+      'pública si alguien del equipo revoca su consentimiento.',
+    enlace: `/vitrina/proyectos/${encodeURIComponent(e.ficha.slug)}`,
+    evento: eventoFicha(e.ficha.id_ficha, e.id_auditoria),
+  });
+}
+
+/** 10. Se rechaza con motivo (mentor o coordinación): avisa a los integrantes. */
+export async function avisarFichaCambios(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; id_auditoria: number; actor: number; motivo: string },
+): Promise<number[]> {
+  await omitirCorreosDeFichaSuperados(client, e.ficha.id_ficha);
+  if (e.ficha.id_proyecto === null) return [];
+  const integrantes = await findIdsIntegrantes(client, e.ficha.id_proyecto);
+  return crearAvisos(client, integrantes, e.actor, {
+    tipo: 'ficha_cambios',
+    titulo: 'Tu ficha de la vitrina necesita cambios',
+    cuerpo: conMotivo(
+      `La ficha ${nombreFicha(e.ficha)} todavía no se aprueba. Corrígela en Mi vitrina y vuelve a enviarla.`,
+      e.motivo,
+    ),
+    enlace: RUTA_MI_VITRINA,
+    evento: eventoFicha(e.ficha.id_ficha, e.id_auditoria),
+  });
+}
+
+/**
+ * 11. Un integrante revoca y la ficha (en revisión o publicada) vuelve a
+ * borrador: avisa al resto del equipo y al mentor, solo en la app. Nunca
+ * dice quién revocó.
+ */
+export async function avisarFichaRevocada(
+  client: pg.PoolClient,
+  e: {
+    ficha: FichaParaAviso;
+    id_auditoria: number;
+    actor: number;
+    estadoAnterior: 'en_revision' | 'publicada';
+  },
+): Promise<void> {
+  await omitirCorreosDeFichaSuperados(client, e.ficha.id_ficha);
+  if (e.ficha.id_proyecto === null) return;
+  const p = await proyecto(client, e.ficha.id_proyecto);
+  const integrantes = await findIdsIntegrantes(client, e.ficha.id_proyecto);
+  const evento = eventoFicha(e.ficha.id_ficha, e.id_auditoria);
+  const situacion =
+    e.estadoAnterior === 'publicada' ? 'ya no es pública' : 'ya no está en revisión';
+  await crearAvisos(client, integrantes, e.actor, {
+    tipo: 'ficha_revocada',
+    titulo: 'Tu ficha de la vitrina volvió a borrador',
+    cuerpo: `Un integrante retiró su consentimiento para publicar ${nombreFicha(e.ficha, 200)}. La ficha volvió a borrador y ${situacion}. Para publicarla, todo el equipo debe aceptar de nuevo y enviarla otra vez a revisión.`,
+    enlace: RUTA_MI_VITRINA,
+    evento,
+    soloApp: true,
+  });
+  if (p.id_mentor !== null) {
+    await crearAvisos(client, [p.id_mentor], e.actor, {
+      tipo: 'ficha_revocada',
+      titulo: `Ficha de vuelta a borrador: ${nombreFicha(e.ficha)}`,
+      cuerpo: `Un integrante retiró su consentimiento para publicar ${nombreFicha(e.ficha, 200)}. La ficha volvió a borrador, ${situacion} y ya no aparece en tus revisiones hasta que el equipo la envíe de nuevo.`,
+      enlace: RUTA_REVISIONES_VITRINA,
+      evento,
+      soloApp: true,
+    });
+  }
+}
+
+/**
+ * 12. La coordinación retira la ficha: avisa a los integrantes, con el motivo
+ * solo si lo hay. Si la retira el propio equipo no hay aviso (ficha.service
+ * solo omite sus correos superados).
+ */
+export async function avisarFichaRetirada(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; id_auditoria: number; actor: number; motivo: string | null },
+): Promise<number[]> {
+  await omitirCorreosDeFichaSuperados(client, e.ficha.id_ficha);
+  if (e.ficha.id_proyecto === null) return [];
+  const integrantes = await findIdsIntegrantes(client, e.ficha.id_proyecto);
+  const intro = `La coordinación retiró ${nombreFicha(e.ficha)} de la vitrina pública.`;
+  const cierre = '\n\nPueden editarla en Mi vitrina y enviarla otra vez a revisión.';
+  return crearAvisos(client, integrantes, e.actor, {
+    tipo: 'ficha_retirada',
+    titulo: 'La coordinación retiró tu ficha de la vitrina',
+    cuerpo: e.motivo ? conMotivo(intro, e.motivo, cierre) : intro + cierre,
+    enlace: RUTA_MI_VITRINA,
+    evento: eventoFicha(e.ficha.id_ficha, e.id_auditoria),
+  });
+}
+
+/**
+ * 13. Un equipo sube una foto que queda pendiente de moderación: avisa a la
+ * coordinación (ADMIN_EMAILS), solo en la app. Máximo un aviso por ficha,
+ * persona y día: subir 9 fotos no crea 9 avisos.
+ */
+export async function avisarFotoPorModerar(
+  client: pg.PoolClient,
+  e: { ficha: FichaParaAviso; actor: number },
+): Promise<void> {
+  const admins = await findIdsPorCorreos(client, obtenerCorreosAdmin());
+  await crearAvisos(client, admins, e.actor, {
+    tipo: 'foto_por_moderar',
+    titulo: `Fotos por moderar: ${nombreFicha(e.ficha)}`,
+    cuerpo: `Hay fotos nuevas de la ficha ${nombreFicha(e.ficha, 200)} esperando moderación. No se muestran en la vitrina hasta que las apruebes.`,
+    enlace: RUTA_MODERACION,
+    evento: eventoFichaDelDia(e.ficha.id_ficha),
+    soloApp: true,
+  });
+}
+
 // ─── Campana y preferencias (usuario de la sesión) ─────────────────────────
 
 export const AVISOS_EN_CAMPANA = 20;
@@ -278,17 +597,17 @@ export async function marcarTodosLeidos(id_usuario: number): Promise<number> {
   return marcarTodasLeidas(id_usuario);
 }
 
-/** Preferencias de los 6 tipos de la Fase 1 (sin fila = correo activo). */
+/** Preferencias de los 11 tipos que llevan correo (sin fila = correo activo). */
 export async function listarPreferencias(
   id_usuario: number,
-): Promise<{ tipo: TipoFase1; correo: boolean }[]> {
+): Promise<{ tipo: TipoConCorreo; correo: boolean }[]> {
   const guardadas = new Map((await findPreferencias(id_usuario)).map((p) => [p.tipo, p.correo]));
-  return TIPOS_FASE1.map((tipo) => ({ tipo, correo: guardadas.get(tipo) ?? true }));
+  return TIPOS_CON_CORREO.map((tipo) => ({ tipo, correo: guardadas.get(tipo) ?? true }));
 }
 
 export async function guardarPreferencia(
   id_usuario: number,
-  tipo: TipoFase1,
+  tipo: TipoConCorreo,
   correo: boolean,
 ): Promise<void> {
   await upsertPreferencia(id_usuario, tipo, correo);
