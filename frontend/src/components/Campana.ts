@@ -130,6 +130,33 @@ function marcarLocalLeido(id: number): void {
   noLeidasAnterior = estado.datos.no_leidas;
 }
 
+/** Tope de espera de la marca de leído antes de salir de la página. */
+const ESPERA_MARCA_MS = 1000;
+
+/**
+ * Marca como leído el aviso de un enlace (si no lo estaba). Escritura: no se
+ * cancela al cambiar de ruta. Si falla, el aviso vuelve a contar como no
+ * leído en la siguiente actualización. La promesa nunca se rechaza.
+ */
+function marcarLeidoAlAbrir(enlace: HTMLAnchorElement): Promise<void> {
+  const id = Number(enlace.dataset.id);
+  const aviso = estado.datos?.avisos.find((a) => a.id === id);
+  if (!aviso || aviso.leida) return Promise.resolve();
+  marcarLocalLeido(id);
+  leidosLocales.add(id);
+  return marcarAvisoLeido(id)
+    .catch(() => {
+      leidosLocales.delete(id);
+    })
+    .finally(() => void refrescar());
+}
+
+/** Espera la marca de leído (máximo ESPERA_MARCA_MS) y navega, falle o no. */
+async function navegarTrasMarca(marca: Promise<void>, href: string): Promise<void> {
+  await Promise.race([marca, new Promise((r) => setTimeout(r, ESPERA_MARCA_MS))]);
+  window.location.assign(href);
+}
+
 // ─── Pintado ─────────────────────────────────────────────────────────────
 
 function itemHtml(a: Aviso): string {
@@ -200,7 +227,19 @@ function pintar(): void {
   if (!estado.abierto) return;
   const todos = panel.querySelector<HTMLButtonElement>('.campana__leer-todos')!;
   todos.hidden = noLeidas === 0;
-  panel.querySelector<HTMLElement>('.campana__cuerpo')!.innerHTML = cuerpoPanel();
+  const cuerpo = panel.querySelector<HTMLElement>('.campana__cuerpo')!;
+  // Una actualización que llega con el foco en un aviso no debe tirarlo al
+  // <body> (Escape cerraría el cajón en vez del panel): se devuelve al mismo
+  // aviso, o al botón si ese aviso ya no está.
+  const enfocado = cuerpo.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement).closest<HTMLElement>('a.campana__aviso')
+    : null;
+  const idEnfocado = enfocado?.dataset.id;
+  cuerpo.innerHTML = cuerpoPanel();
+  if (idEnfocado !== undefined) {
+    const mismo = cuerpo.querySelector<HTMLElement>(`a.campana__aviso[data-id="${idEnfocado}"]`);
+    (mismo ?? boton).focus();
+  }
 }
 
 function abrir(): void {
@@ -284,26 +323,37 @@ export function montarCampana(destino: HTMLElement): void {
     }
     const enlace = objetivo.closest<HTMLAnchorElement>('a.campana__aviso');
     if (enlace) {
-      const id = Number(enlace.dataset.id);
-      const aviso = estado.datos?.avisos.find((a) => a.id === id);
-      if (aviso && !aviso.leida) {
-        marcarLocalLeido(id);
-        leidosLocales.add(id);
-        // Escritura: no se cancela al cambiar de ruta. Si falla, el aviso
-        // vuelve a contar como no leído en la siguiente actualización.
-        void marcarAvisoLeido(id)
-          .catch(() => leidosLocales.delete(id))
-          .finally(() => void refrescar());
-      }
+      const marca = marcarLeidoAlAbrir(enlace);
+      // Ctrl, Cmd o Shift: el navegador abre otra pestaña o ventana. No se
+      // toca nada más (ni se repinta: el enlace debe seguir en el DOM).
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
       estado.abierto = false;
+      const href = enlace.getAttribute('href') ?? '';
+      if (!href.startsWith('#')) {
+        // Enlace sin hash (p. ej. /vitrina/proyectos/:slug): es una carga
+        // completa de página que cortaría el PATCH. Se espera la marca de
+        // leído hasta 1 s y se navega aunque falle.
+        e.preventDefault();
+        pintar();
+        void navegarTrasMarca(marca, href);
+        return;
+      }
       // Si el aviso apunta a la vista actual no hay hashchange: se repinta a mano.
-      if (enlace.getAttribute('href') === window.location.hash) {
+      if (href === window.location.hash) {
         e.preventDefault();
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       } else {
         pintar();
       }
     }
+  });
+
+  // Clic central: el navegador abre el enlace en otra pestaña (no hay
+  // evento "click"); solo se marca como leído.
+  destino.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const enlace = (e.target as HTMLElement).closest<HTMLAnchorElement>('a.campana__aviso');
+    if (enlace) void marcarLeidoAlAbrir(enlace);
   });
 
   instalarUnaVez();

@@ -2,13 +2,23 @@
 // El backend solo devuelve y modifica los avisos del usuario de la sesión.
 import { api } from './api.js';
 
+/**
+ * Tipos que llevan correo (los que se configuran en "Correos que recibo").
+ * Los que son solo aviso en la app (ficha_revocada, foto_por_moderar) no
+ * aparecen aquí: la API los rechaza.
+ */
 export type TipoNotificacion =
   | 'protocolo_enviado'
   | 'protocolo_correccion'
   | 'protocolo_validado'
   | 'proyecto_registrado'
   | 'asesoria_solicitada'
-  | 'asesoria_respondida';
+  | 'asesoria_respondida'
+  | 'ficha_consentimiento_pendiente'
+  | 'ficha_en_revision'
+  | 'ficha_publicada'
+  | 'ficha_cambios'
+  | 'ficha_retirada';
 
 export interface Aviso {
   id: number;

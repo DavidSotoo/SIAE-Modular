@@ -1,12 +1,13 @@
-// Notificaciones (Fase 1): campana de la barra lateral, "Correos que recibo"
-// en Mi Perfil y capturas de las plantillas de correo. Con axe, en tema
+// Notificaciones (Fases 1 y 2): campana de la barra lateral, "Correos que
+// recibo" en Mi Perfil (11 interruptores en dos grupos) y capturas de las
+// plantillas de correo. Con axe, en tema
 // claro y oscuro, en escritorio y a 390 px.
 import { mkdirSync } from 'node:fs';
 import pg from 'pg';
 import { E2E } from './entorno.js';
 import { test, expect, esperarCarga, sesionDe } from './fixtures.js';
 import type { Page } from '@playwright/test';
-import { armarCorreo } from '../backend/src/email/plantillas.js';
+import { armarCorreo, urlAbsoluta } from '../backend/src/email/plantillas.js';
 import type { TipoNotificacion } from '../backend/src/config/notificaciones.js';
 
 const PREFIJO_LLAVE = 'E2E-aviso-';
@@ -195,6 +196,42 @@ for (const movil of [false, true]) {
         }
       });
 
+      test('una actualización que llega con el foco en un aviso no lo pierde', async ({
+        page,
+        iniciarSesion,
+      }) => {
+        // La consulta que dispara abrir el panel se retiene hasta que el foco
+        // ya está en un aviso: al repintar, el foco debe seguir ahí (antes
+        // caía al <body> y Escape cerraba el cajón en vez del panel).
+        let consultas = 0;
+        let soltar: () => void = () => undefined;
+        const retenida = new Promise<void>((r) => (soltar = r));
+        await page.route(/\/api\/notificaciones$/, async (route) => {
+          consultas += 1;
+          if (consultas === 2) await retenida;
+          await route.fallback();
+        });
+        await iniciarSesion('alumnaConProyecto');
+        await page.goto('/#/proyecto');
+        await esperarCarga(page);
+        await expect.poll(() => consultas).toBe(1);
+        const boton = await botonCampana(page, movil);
+        await boton.focus();
+        await page.keyboard.press('Enter');
+        await expect.poll(() => consultas).toBe(2);
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        const primero = page.locator('a.campana__aviso').first();
+        await expect(primero).toBeFocused();
+        const respuesta = page.waitForResponse(/\/api\/notificaciones$/);
+        soltar();
+        await respuesta;
+        await expect(page.locator('a.campana__aviso').first()).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#panel-avisos')).toBeHidden();
+        await expect(boton).toBeFocused();
+      });
+
       test('anuncia los avisos nuevos al actualizarse (al cambiar de ruta)', async ({
         page,
         iniciarSesion,
@@ -271,7 +308,7 @@ for (const movil of [false, true]) {
         ['alumnaConProyecto', '/#/perfil'],
         ['mentor', '/#/perfil'],
       ] as const) {
-        test(`${clave}: 6 interruptores, se guardan y axe en claro y oscuro`, async ({
+        test(`${clave}: 11 interruptores en dos grupos, se guardan y axe en claro y oscuro`, async ({
           page,
           iniciarSesion,
           auditarAccesibilidad,
@@ -283,8 +320,31 @@ for (const movil of [false, true]) {
           const seccion = page.getByRole('region', { name: 'Correos que recibo' });
           await expect(seccion).toBeVisible();
           const interruptores = seccion.getByRole('switch');
-          await expect(interruptores).toHaveCount(6);
+          await expect(interruptores).toHaveCount(11);
           for (const i of await interruptores.all()) await expect(i).toBeChecked();
+          // Dos grupos (fieldset + legend): 6 de protocolo y asesoría, 5 de vitrina.
+          const protocolo = seccion.getByRole('group', { name: 'Protocolo y asesoría' });
+          const vitrina = seccion.getByRole('group', { name: 'Vitrina' });
+          await expect(protocolo.getByRole('switch')).toHaveCount(6);
+          await expect(vitrina.getByRole('switch')).toHaveCount(5);
+          for (const nombre of [
+            'Consentimiento pendiente',
+            'Ficha por revisar',
+            'Ficha publicada',
+            'Cambios a la ficha',
+            'Ficha retirada',
+          ]) {
+            await expect(vitrina.getByRole('switch', { name: nombre })).toBeVisible();
+          }
+          // Los avisos que son solo de la app no tienen interruptor.
+          await expect(seccion.getByText(/revocad|moderar/i)).toHaveCount(0);
+
+          const publicada = vitrina.getByRole('switch', { name: 'Ficha publicada' });
+          await publicada.click();
+          await expect(publicada).not.toBeChecked();
+          await expect(
+            page.getByText('Ya no recibirás por correo: Ficha publicada.'),
+          ).toBeVisible();
 
           const correcciones = seccion.getByRole('switch', { name: 'Correcciones al protocolo' });
           await correcciones.focus();
@@ -301,6 +361,11 @@ for (const movil of [false, true]) {
             .getByRole('region', { name: 'Correos que recibo' })
             .getByRole('switch', { name: 'Correcciones al protocolo' });
           await expect(tras).not.toBeChecked();
+          await expect(
+            page
+              .getByRole('region', { name: 'Correos que recibo' })
+              .getByRole('switch', { name: 'Ficha publicada' }),
+          ).not.toBeChecked();
 
           await page.locator('#btn-theme').evaluate((b) => (b as HTMLButtonElement).click());
           await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -310,7 +375,7 @@ for (const movil of [false, true]) {
           await esperarCarga(page);
           await expect(
             page.getByRole('region', { name: 'Correos que recibo' }).getByRole('switch'),
-          ).toHaveCount(6);
+          ).toHaveCount(11);
           await auditarAccesibilidad();
           if (clave === 'alumnaConProyecto') {
             await page.getByRole('region', { name: 'Correos que recibo' }).screenshot({
@@ -415,6 +480,46 @@ const MUESTRAS: {
       'El mentor no aceptó la solicitud de asesoría de «Sistema de monitoreo de laboratorios». Puedes pedírsela a otro asesor.',
     enlace: '#/asesores',
   },
+  {
+    archivo: '7-ficha-consentimiento-pendiente',
+    tipo: 'ficha_consentimiento_pendiente',
+    titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
+    cuerpo:
+      'La ficha «Sistema de monitoreo de laboratorios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.\n\nPuedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.',
+    enlace: '#/mi-vitrina',
+  },
+  {
+    archivo: '8-ficha-en-revision',
+    tipo: 'ficha_en_revision',
+    titulo: 'Ficha por revisar: «Sistema de monitoreo de laboratorios»',
+    cuerpo:
+      'El equipo de «Sistema de monitoreo de laboratorios» envió su ficha de la vitrina a revisión. Revísala para publicarla o pedir cambios.',
+    enlace: '#/revisiones-vitrina',
+  },
+  {
+    archivo: '9-ficha-publicada',
+    tipo: 'ficha_publicada',
+    titulo: 'Tu ficha ya está publicada en la vitrina',
+    cuerpo:
+      '«Sistema de monitoreo de laboratorios» ya se ve en la vitrina pública del CUCEI.\n\nSi quieren quitarla, entren a Mi vitrina y usen «Retirar ficha». También deja de ser pública si alguien del equipo revoca su consentimiento.',
+    enlace: '/vitrina/proyectos/sistema-de-monitoreo-de-laboratorios',
+  },
+  {
+    archivo: '10-ficha-cambios',
+    tipo: 'ficha_cambios',
+    titulo: 'Tu ficha de la vitrina necesita cambios',
+    cuerpo:
+      'La ficha «Sistema de monitoreo de laboratorios» todavía no se aprueba. Corrígela en Mi vitrina y vuelve a enviarla.\n\nMotivo:\nAgrega capturas de la aplicación funcionando. <script>alert(1)</script>',
+    enlace: '#/mi-vitrina',
+  },
+  {
+    archivo: '12-ficha-retirada',
+    tipo: 'ficha_retirada',
+    titulo: 'La coordinación retiró tu ficha de la vitrina',
+    cuerpo:
+      'La coordinación retiró «Sistema de monitoreo de laboratorios» de la vitrina pública.\n\nMotivo:\nSe publicará después del evento.\n\nPueden editarla en Mi vitrina y enviarla otra vez a revisión.',
+    enlace: '#/mi-vitrina',
+  },
 ];
 
 test.describe('plantillas de correo', () => {
@@ -434,7 +539,9 @@ test.describe('plantillas de correo', () => {
         await page.setContent(html);
         // Un solo botón y el enlace también escrito.
         await expect(page.locator('a[style*="padding:12px"]')).toHaveCount(1);
-        await expect(page.getByText(`https://siae.ejemplo.invalid/${m.enlace}`)).toBeVisible();
+        await expect(
+          page.getByText(urlAbsoluta('https://siae.ejemplo.invalid', m.enlace)),
+        ).toBeVisible();
         // Nada se sale de 600 px (ni del ancho de un teléfono).
         const anchoTarjeta = await page
           .locator('table[style*="max-width:600px"]')
