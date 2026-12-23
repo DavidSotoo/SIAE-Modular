@@ -9,6 +9,10 @@
 // - Falla permanente (p. ej. dirección rechazada): 'fallido' de inmediato.
 // - Sin Gmail configurado en producción: no se toma ninguna fila; quedan
 //   'pendiente' sin contar intentos hasta que se configure.
+// - Vencidos: un 'pendiente' creado hace más de 7 días pasa a 'omitido'
+//   (motivo "vencido") al inicio de cada corrida, haya proveedor o no, y
+//   tomarPendientes nunca lo toma. Así, al configurar Gmail no salen avisos
+//   de hace semanas. El aviso de la app no cambia.
 // - Logs solo con id, tipo y estado: nunca la dirección ni el cuerpo.
 import { obtenerConfigCorreo, avisoSinConfigurar } from '../email/index.js';
 import { armarCorreo } from '../email/plantillas.js';
@@ -22,6 +26,7 @@ import {
   liberar,
   marcarOmitido,
   recuperarAtoradas,
+  omitirVencidos,
   deleteTerminadosAntiguos,
   type CorreoTomado,
 } from '../models/correoSalida.model.js';
@@ -36,6 +41,8 @@ export const TIMEOUT_MS = 10_000;
 /** Una fila en 'enviando' por más de esto se da por atorada. */
 export const MINUTOS_ATORADA = 10;
 export const DIAS_AVISOS_LEIDOS = 180;
+/** Un correo pendiente con más días que esto (desde creado_en) ya no se envía. */
+export const DIAS_VIGENCIA_CORREO = 7;
 export const DIAS_CORREOS_TERMINADOS = 90;
 /** Filas por lote del proceso programado y tiempo máximo del lote. */
 const LOTE = 25;
@@ -48,6 +55,8 @@ export interface ResumenEnvio {
   omitidos: number;
   pospuestosPorCuota: number;
   liberados: number;
+  /** Pendientes que pasaron a 'omitido' por vencidos en esta corrida. */
+  vencidos: number;
   sinConfigurar: boolean;
 }
 
@@ -59,6 +68,7 @@ function resumenVacio(): ResumenEnvio {
     omitidos: 0,
     pospuestosPorCuota: 0,
     liberados: 0,
+    vencidos: 0,
     sinConfigurar: false,
   };
 }
@@ -157,7 +167,7 @@ export async function enviarAhora(ids: number[]): Promise<ResumenEnvio> {
   if (ids.length === 0) return resumenVacio();
   const config = obtenerConfigCorreo();
   if (config.estado !== 'listo') return { ...resumenVacio(), sinConfigurar: true };
-  const tomadas = await tomarPendientes(ids.length, ids);
+  const tomadas = await tomarPendientes(ids.length, DIAS_VIGENCIA_CORREO, ids);
   return enviarTomadas(tomadas, TIMEOUT_MS);
 }
 
@@ -170,21 +180,27 @@ export function programarEnvio(ids: number[]): void {
   enSegundoPlano(enviarAhora(ids));
 }
 
-/** Proceso programado (cada 15 min): recupera atoradas y envía lo que toca. */
+/**
+ * Proceso programado (cada 15 min): omite los vencidos (aunque no haya
+ * proveedor), recupera atoradas y envía lo que toca.
+ */
 export async function procesarBandeja(): Promise<ResumenEnvio> {
+  const vencidos = await omitirVencidos(DIAS_VIGENCIA_CORREO);
+  if (vencidos > 0) registrar(`[correo] vencidos=${vencidos} estado=omitido motivo=vencido`);
+
   const config = obtenerConfigCorreo();
   if (config.estado !== 'listo') {
     console.warn(avisoSinConfigurar(config.motivo));
-    return { ...resumenVacio(), sinConfigurar: true };
+    return { ...resumenVacio(), vencidos, sinConfigurar: true };
   }
   await recuperarAtoradas(MINUTOS_ATORADA, MAX_INTENTOS);
 
-  const total = resumenVacio();
+  const total = { ...resumenVacio(), vencidos };
   const inicio = Date.now();
   for (;;) {
     const restante = TIEMPO_LOTE_MS - (Date.now() - inicio);
     if (restante <= 0) break;
-    const tomadas = await tomarPendientes(LOTE);
+    const tomadas = await tomarPendientes(LOTE, DIAS_VIGENCIA_CORREO);
     if (tomadas.length === 0) break;
     const r = await enviarTomadas(tomadas, restante);
     for (const k of Object.keys(total) as (keyof ResumenEnvio)[]) {

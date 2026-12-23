@@ -386,8 +386,11 @@ describe('Bandeja de salida de correos', () => {
       [fallidoReciente.correo],
     );
     await pool.query(
+      // Pendiente aún vigente (6 días) con su turno en el futuro: la limpieza no
+      // lo toca. Uno de más de 7 días ya no sería pendiente: se omite por
+      // vencido (ver correo-vencidos.test.ts).
       `UPDATE correos_salida SET siguiente_intento_en = now() + interval '1 day',
-         creado_en = now() - interval '120 days' WHERE id = $1`,
+         creado_en = now() - interval '6 days' WHERE id = $1`,
       [pendienteViejo.correo],
     );
     // Los demás correos de esta prueba se envían en el mismo job: déjalos fuera de la limpieza.

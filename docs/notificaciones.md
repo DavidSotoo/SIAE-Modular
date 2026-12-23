@@ -1,4 +1,4 @@
-# Notificaciones (Fase 1): campana y correos
+# Notificaciones: campana y correos
 
 Cada persona se entera de lo que le toca hacer sin entrar a revisar. Un mismo
 evento genera un **aviso en la app** (campana de la barra lateral) y, si la
@@ -16,14 +16,68 @@ con la API de Gmail. Costo cero: sin dominio propio ni planes de pago.
 | 5   | Un alumno solicita asesoría (`advisorRequest.createAdvisorRequestService`)   | el mentor solicitado                                                              | `#/mentor`                  |
 | 6   | El mentor acepta o rechaza (`acceptAdvisorRequest` / `rejectAdvisorRequest`) | el alumno que la pidió; en solicitudes anteriores a la 011, todos los integrantes | `#/proyecto` · `#/asesores` |
 
-Reglas: quien hace la acción no se notifica; un evento genera un solo aviso por
-persona (llave única `tipo:evento:u<id>`, donde el evento es el `id_log` del
-historial o el id de la solicitud); los avisos se crean **dentro** de la
-transacción del cambio de estado, así que si se revierte no queda aviso ni
-correo.
+Reglas (las dos fases): quien hace la acción no se notifica; un evento genera
+un solo aviso por persona (llave única `tipo:evento:u<id>`, donde el evento es
+el `id_log` del historial o el id de la solicitud); los avisos se crean
+**dentro** de la transacción del cambio de estado, así que si se revierte no
+queda aviso ni correo, y los correos se programan después del COMMIT.
 
-**Pendiente para la Fase 2:** cuando el mentor acepta una solicitud, las demás
-solicitudes pendientes del proyecto pasan a `cancelada` y **no** generan aviso.
+## Eventos de la Fase 2 (vitrina y solicitudes canceladas)
+
+| #     | Evento (service · función)                                                                             | Recibe                                                                                                    | Canal        | Enlace                                                |
+| ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------- |
+| 7     | Se crea o edita la ficha **ya completa** y faltan consentimientos (`ficha.guardarMiFicha`)             | integrantes sin consentimiento vigente que **no** revocaron; máximo uno por ficha y persona al día        | correo + app | `#/mi-vitrina`                                        |
+| 8     | El equipo envía la ficha a revisión (`enviarMiFicha`)                                                  | el mentor asignado (si no hay, nadie y queda en el log)                                                   | correo + app | `#/revisiones-vitrina`                                |
+| 9     | Se aprueba, por el mentor o la coordinación (`aprobarFicha`)                                           | los integrantes, con el enlace público y cómo retirarla                                                   | correo + app | `/vitrina/proyectos/:slug`                            |
+| 10    | Se rechaza con motivo, por el mentor o la coordinación (`rechazarFicha`)                               | los integrantes, con el motivo (recortado a 500 con el resto del texto)                                   | correo + app | `#/mi-vitrina`                                        |
+| 11    | Un integrante revoca y la ficha en revisión o publicada vuelve a borrador (`quitarConsentimiento`)     | el resto del equipo y el mentor; dice "un integrante", nunca quién                                        | solo app     | equipo `#/mi-vitrina` · mentor `#/revisiones-vitrina` |
+| 12    | La coordinación retira la ficha (`accionCoordinacion('retirar')`)                                      | los integrantes, con el motivo solo si existe. Si la retira el equipo, no hay aviso                       | correo + app | `#/mi-vitrina`                                        |
+| 13    | Entra una foto pendiente de moderación (`media.registrarFoto`, subida por el equipo)                   | las cuentas de `ADMIN_EMAILS`; máximo uno por ficha, persona y día                                        | solo app     | `#/admin/moderacion`                                  |
+| canc. | Al aceptar una asesoría, las demás solicitudes pendientes pasan a `cancelada` (`acceptAdvisorRequest`) | cada mentor que la tenía en su bandeja (al alumno no: ya recibe el #6). Usa el tipo `asesoria_solicitada` | solo app     | `#/mentor`                                            |
+
+- **Llaves:** las transiciones de la ficha usan el `id_auditoria` de
+  `vitrina_auditoria` (`ficha_publicada:f12:a345:u7`), porque una ficha puede
+  pasar varias veces por el mismo estado. El #7 y el #13 llevan el día en
+  America/Mexico_City (`…:f12:d2026-12-22:u7`), calculado en un solo lugar:
+  `diaLocal()` de `config/notificaciones.ts`.
+- **"Ficha completa"** para el #7 es la misma regla que exige el envío a
+  revisión (`camposFaltantes` en `ficha.service`): resumen, problema,
+  solución, área y ciclo.
+- **"No ha respondido"**: sin fila en `consentimientos`, o con una fila no
+  revocada de una versión anterior del aviso. Quien revocó (`revocado_en`
+  no nulo) ya decidió y no recibe el #7.
+- **Fichas históricas:** no tienen equipo con cuenta ni mentor; no generan
+  avisos.
+- **Tipos solo de app** (`ficha_revocada`, `foto_por_moderar`): nunca crean
+  fila en `correos_salida` y no aparecen en "Correos que recibo"; la API de
+  preferencias los rechaza con 400. La solicitud cancelada usa un tipo con
+  correo pero se crea sin correo, así que el interruptor "Solicitud de
+  asesoría" no le afecta.
+
+### Correos superados
+
+Cuando un cambio deja sin sentido un correo que todavía no sale, ese correo
+pasa a `omitido` con `ultimo_error = 'superado'`, en la **misma transacción**
+y **antes** de crear los avisos nuevos (así nunca toca el recién creado):
+
+- La ficha cambia de estado (aprobar, rechazar, revocar, retirar por el equipo
+  o la coordinación): los #8, #9 y #10 anteriores **de esa ficha**.
+- Una persona acepta o revoca: **su propio** #7 de esa ficha.
+- Una solicitud de asesoría se cancela: el #5 de ese mentor por esa solicitud.
+
+Solo toca filas en `pendiente` (nunca en `enviando`, que ya van hacia el
+proveedor). Se busca por la llave con `LIKE` y los `_` escapados; el prefijo
+`tipo:f<id>:` termina en dos puntos, así la ficha 1 no alcanza a la 12. Los
+avisos de la app no se tocan.
+
+### Correos vencidos
+
+Un correo `pendiente` creado hace **más de 7 días** pasa a `omitido` con
+`ultimo_error = 'vencido'` al inicio de cada corrida de `procesarBandeja`
+(cada 15 min y en el job diario), **antes** de revisar si hay proveedor: así
+funciona también mientras producción no tenga Gmail. `tomarPendientes` nunca
+toma uno de más de 7 días (también en el envío inmediato). El aviso de la app
+no cambia.
 
 ## Cómo funciona
 
@@ -51,8 +105,10 @@ Cron diario ──► GET /api/interno/mantenimiento-diario ──► bandeja + 
   el lote. Las filas se toman con `FOR UPDATE SKIP LOCKED`: el envío inmediato y
   el proceso programado nunca toman la misma. Una fila que lleva más de 10 min
   en `enviando` (la función murió) cuenta un intento y vuelve a `pendiente`.
-- **Preferencias:** sin fila = correo activo. Con el correo apagado, o sin
-  dirección en `users`, la fila queda `omitido`; el aviso de la app sí se crea.
+- **Preferencias:** 11 tipos con correo, en dos grupos de "Correos que
+  recibo" (Protocolo y asesoría; Vitrina). Sin fila = correo activo. Con el
+  correo apagado, o sin dirección en `users`, la fila queda `omitido`; el
+  aviso de la app sí se crea.
 - **Limpieza diaria:** avisos leídos de más de 180 días; correos enviados,
   fallidos u omitidos de más de 90.
 - **Privacidad:** la dirección no se guarda en `correos_salida` (se lee de
@@ -79,13 +135,13 @@ Cron diario ──► GET /api/interno/mantenimiento-diario ──► bandeja + 
 
 ### Qué pasa en cada entorno
 
-| Entorno            | `EMAIL_PROVIDER`             | Resultado                                                                                                                                                      |
-| ------------------ | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Local, CI, pruebas | sin valor o `fake`           | proveedor falso: no sale ningún correo                                                                                                                         |
-| Preview            | sin valor o `fake`           | proveedor falso (el Preview usa una copia de datos reales)                                                                                                     |
-| Preview            | `gmail`                      | **el backend no arranca**                                                                                                                                      |
-| Production         | `gmail` + todo completo      | envía                                                                                                                                                          |
-| Production         | falta algo (o no es `gmail`) | **arranca**; los avisos funcionan y los correos quedan `pendiente` sin contar intentos; aviso en el log al arrancar y en cada ejecución del proceso programado |
+| Entorno            | `EMAIL_PROVIDER`             | Resultado                                                                                                                                                                                                         |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local, CI, pruebas | sin valor o `fake`           | proveedor falso: no sale ningún correo                                                                                                                                                                            |
+| Preview            | sin valor o `fake`           | proveedor falso (el Preview usa una copia de datos reales)                                                                                                                                                        |
+| Preview            | `gmail`                      | **el backend no arranca**                                                                                                                                                                                         |
+| Production         | `gmail` + todo completo      | envía                                                                                                                                                                                                             |
+| Production         | falta algo (o no es `gmail`) | **arranca**; los avisos funcionan y los correos quedan `pendiente` sin contar intentos (a los 7 días pasan a `omitido`, motivo `vencido`); aviso en el log al arrancar y en cada ejecución del proceso programado |
 
 ## Cuenta de Gmail y credenciales (una sola vez)
 
@@ -162,7 +218,10 @@ arreglarlo: repetir el paso 2, actualizar `GMAIL_REFRESH_TOKEN` y redesplegar.
 SELECT estado, count(*) FROM correos_salida GROUP BY estado;
 -- Los que fallaron y por qué (sin datos personales)
 SELECT id, intentos, ultimo_error, creado_en FROM correos_salida WHERE estado = 'fallido' ORDER BY id DESC LIMIT 20;
--- Reintentar a mano un fallido
+-- Omitidos por motivo: preferencia_apagada, sin_direccion, superado o vencido
+SELECT ultimo_error, count(*) FROM correos_salida WHERE estado = 'omitido' GROUP BY ultimo_error;
+-- Reintentar a mano un fallido (solo si se creó hace menos de 7 días: uno más
+-- viejo se vuelve a marcar "vencido" en la siguiente corrida)
 UPDATE correos_salida SET estado = 'pendiente', intentos = 0, siguiente_intento_en = now() WHERE id = <id>;
 ```
 

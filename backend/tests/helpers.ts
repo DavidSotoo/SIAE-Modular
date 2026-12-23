@@ -5,6 +5,7 @@
 import jwt from 'jsonwebtoken';
 import pool from '../src/config/db.js';
 import type { Rol } from '../src/models/user.model.js';
+import type { EntradaFicha } from '../src/services/ficha.service.js';
 import { borrarHistorialDePrueba } from './limpiezaHistorial.js';
 import { esperarSegundoPlano } from '../src/utils/segundoPlano.js';
 
@@ -204,6 +205,67 @@ export async function sembrarUsuarios(): Promise<UsuariosDePrueba> {
   for (const row of res.rows) ids[row.codigo_cucei] = row.id;
 
   return { ids, idOnboarding: onb.rows[0].id };
+}
+
+// ─── Fichas de la vitrina ──────────────────────────────────────────────────
+
+/** Proyecto de prueba con integrantes (el primero es líder) y mentor. */
+export async function crearProyecto(
+  titulo: string,
+  codigos: string[],
+  idMentor: number | null,
+  estado = 'registrado',
+): Promise<number> {
+  const p = await pool.query<{ id_proyecto: number }>(
+    `INSERT INTO projects (titulo, descripcion, estado_actual, id_mentor)
+     VALUES ($1, 'Proyecto de prueba de la vitrina.', $2, $3) RETURNING id_proyecto`,
+    [titulo, estado, idMentor],
+  );
+  const id = p.rows[0].id_proyecto;
+  for (const [i, codigo] of codigos.entries()) {
+    await pool.query(
+      `INSERT INTO project_members (id_proyecto, codigo_alumno, es_lider) VALUES ($1, $2, $3)`,
+      [id, codigo, i === 0],
+    );
+  }
+  if (estado === 'registrado') {
+    await pool.query(`INSERT INTO folios (codigo_folio, id_proyecto) VALUES ($1, $2)`, [
+      `TEST-${id}`,
+      id,
+    ]);
+  }
+  return id;
+}
+
+export async function idDeSkill(nombre: string): Promise<number> {
+  const r = await pool.query<{ id_skill: number }>(
+    `INSERT INTO skills (nombre, tipo) VALUES ($1, 'hard')
+     ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id_skill`,
+    [nombre],
+  );
+  return r.rows[0].id_skill;
+}
+
+export async function idDeArea(): Promise<number> {
+  const r = await pool.query<{ id_area: number }>(
+    `INSERT INTO areas_interes (nombre) VALUES ('Desarrollo Tecnológico')
+     ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id_area`,
+  );
+  return r.rows[0].id_area;
+}
+
+export async function fichaCompleta(parcial: Partial<EntradaFicha> = {}): Promise<EntradaFicha> {
+  return {
+    nombre: 'TEST-Sistema de gestión de inventarios',
+    resumen: 'Inventario en tiempo real para laboratorios del CUCEI.',
+    problema: 'Los laboratorios pierden material por no saber qué hay ni dónde.',
+    solucion: 'Una aplicación web con lector de códigos y alertas de faltantes.',
+    id_area: await idDeArea(),
+    ciclo: '2026B',
+    repo_url: 'https://github.com/ejemplo/inventarios',
+    tecnologias: [await idDeSkill('TypeScript')],
+    ...parcial,
+  };
 }
 
 /** Lee una columna de un proyecto directo de la base, para asertar estado real. */

@@ -32,6 +32,11 @@ export const USUARIOS = {
   // Equipo de la vitrina (Fase 2): proyecto Registrado con E2E-Mario Mentor.
   alumnaVitrina: { codigo: '980000003', nombre: 'E2E-Vera Vitrina', rol: 'alumno' },
   companeroVitrina: { codigo: '980000004', nombre: 'E2E-Carlos Compañero', rol: 'alumno' },
+  // Equipo propio de los avisos de la vitrina (notificaciones Fase 2), con
+  // su propio mentor: así su flujo no choca con el de vitrina-fichas.
+  alumnaAvisos: { codigo: '980000005', nombre: 'E2E-Alma Avisos', rol: 'alumno' },
+  companeroAvisos: { codigo: '980000006', nombre: 'E2E-Bruno Avisos', rol: 'alumno' },
+  mentorAvisos: { codigo: '980000102', nombre: 'E2E-Marta Mentora Avisos', rol: 'mentor' },
 } as const;
 
 export type ClaveUsuario = keyof typeof USUARIOS;
@@ -62,6 +67,14 @@ export const VITRINA_E2E = {
     slug: 'e2e-robot-clasificador-historico',
     nombre: 'E2E-Robot clasificador histórico',
     integrantes: 'Persona Oculta Uno',
+  },
+  /** Equipo de los avisos (notificaciones-vitrina.spec.ts): Registrado, con mentorAvisos. */
+  avisos: {
+    proyecto: { titulo: 'E2E-Proyecto avisos vitrina', folio: 'E2E-V002' },
+    ficha: {
+      nombre: 'E2E-Bitácora de avisos del laboratorio',
+      slug: 'e2e-bitacora-de-avisos-del-laboratorio',
+    },
   },
   /** La ficha que el equipo crea y publica durante la prueba. */
   ficha: {

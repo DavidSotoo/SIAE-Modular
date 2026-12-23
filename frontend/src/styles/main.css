@@ -3448,6 +3448,21 @@ html:not(.iconos-listos) .material-symbols-outlined {
   color: var(--color-on-surface-variant);
   margin-bottom: var(--sp-4);
 }
+.correos-recibo__grupo {
+  border: none;
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  min-width: 0;
+}
+.correos-recibo__grupo:last-child {
+  margin-bottom: 0;
+}
+.correos-recibo__legend {
+  padding: 0;
+  margin-bottom: var(--sp-2);
+  font-weight: var(--fw-semibold);
+  color: var(--color-on-surface);
+}
 .correos-recibo__lista {
   list-style: none;
   margin: 0;

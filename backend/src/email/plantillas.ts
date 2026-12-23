@@ -46,6 +46,16 @@ export function textoBoton(tipo: TipoNotificacion, enlace: string): string {
       return 'Ver la solicitud';
     case 'asesoria_respondida':
       return 'Ver mi proyecto';
+    case 'ficha_consentimiento_pendiente':
+      return 'Responder en Mi vitrina';
+    case 'ficha_en_revision':
+      return 'Revisar la ficha';
+    case 'ficha_publicada':
+      return 'Ver la ficha publicada';
+    case 'ficha_cambios':
+      return 'Ver los cambios pedidos';
+    case 'ficha_retirada':
+      return 'Abrir Mi vitrina';
     default:
       return 'Abrir SIAE';
   }

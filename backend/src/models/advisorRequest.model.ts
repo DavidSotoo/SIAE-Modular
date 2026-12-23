@@ -107,22 +107,25 @@ export async function assignMentorToProject(
   return res.rowCount ?? 0;
 }
 
-/** Cancela las demás solicitudes pendientes de asesoría de un proyecto (excepto la aceptada).
- * Usa 'cancelada' (no 'rechazada') porque el mentor no las rechazó activamente.
- * 'cancelada' y no 'rechazada': el mentor no las rechazó activamente,
- * el proyecto simplemente ya consiguió su asesor.
+/**
+ * Cancela las demás solicitudes pendientes de asesoría de un proyecto
+ * (excepto la aceptada). 'cancelada' y no 'rechazada': el mentor no las
+ * rechazó, el proyecto simplemente ya consiguió su asesor. Devuelve cuáles
+ * se cancelaron y a qué mentor iban, para avisarle.
  */
 export async function cancelPendingAdvisorRequests(
   client: pg.PoolClient,
   id_proyecto: number,
   exceptId: number,
-): Promise<void> {
-  await client.query(
+): Promise<{ id_solicitud: number; id_mentor: number }[]> {
+  const res = await client.query<{ id_solicitud: number; id_mentor: number }>(
     `UPDATE advisor_requests
      SET estado = 'cancelada', updated_at = now()
      WHERE id_proyecto = $1
        AND estado = 'pendiente'
-       AND id_solicitud != $2`,
+       AND id_solicitud != $2
+     RETURNING id_solicitud, id_mentor`,
     [id_proyecto, exceptId],
   );
+  return res.rows;
 }

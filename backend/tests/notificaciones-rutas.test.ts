@@ -3,7 +3,7 @@ import request from 'supertest';
 import app from '../src/app.js';
 import pool, { withTransaction } from '../src/config/db.js';
 import { insertNotificacion } from '../src/models/notificacion.model.js';
-import { TIPOS_FASE1 } from '../src/config/notificaciones.js';
+import { TIPOS_CON_CORREO, TIPOS_SOLO_APP } from '../src/config/notificaciones.js';
 import { CODES, tokenFor, sembrarUsuarios, limpiarDatosDePrueba, cerrarPool } from './helpers.js';
 
 let n = 0;
@@ -114,12 +114,17 @@ describe('API de notificaciones (solo avisos del usuario de la sesión)', () => 
   });
 
   describe('preferencias de correo', () => {
-    it('sin filas: los 6 tipos de la Fase 1 con correo activo', async () => {
+    it('sin filas: los 11 tipos con correo, todos activos, y ninguno solo de app', async () => {
       const res = await request(app)
         .get('/api/notificaciones/preferencias')
         .set('Authorization', `Bearer ${a1}`);
       expect(res.status).toBe(200);
-      expect(res.body.preferencias).toEqual(TIPOS_FASE1.map((tipo) => ({ tipo, correo: true })));
+      expect(res.body.preferencias).toEqual(
+        TIPOS_CON_CORREO.map((tipo) => ({ tipo, correo: true })),
+      );
+      expect(res.body.preferencias).toHaveLength(11);
+      const tipos = res.body.preferencias.map((p: { tipo: string }) => p.tipo);
+      for (const soloApp of TIPOS_SOLO_APP) expect(tipos).not.toContain(soloApp);
     });
 
     it('PUT apaga un tipo solo para el usuario de la sesión', async () => {
@@ -146,9 +151,10 @@ describe('API de notificaciones (solo avisos del usuario de la sesión)', () => 
         .send({ correo: true });
     });
 
-    it('PUT rechaza tipos fuera de la Fase 1 y cuerpos inválidos', async () => {
+    it('PUT rechaza tipos solo de app, tipos inexistentes y cuerpos inválidos', async () => {
       const casos: [string, unknown][] = [
-        ['ficha_publicada', { correo: false }],
+        ['ficha_revocada', { correo: false }],
+        ['foto_por_moderar', { correo: false }],
         ['no_existe', { correo: false }],
         ['protocolo_validado', { correo: 'no' }],
         ['protocolo_validado', { correo: false, id_usuario: ids[CODES.A2] }],
@@ -160,6 +166,42 @@ describe('API de notificaciones (solo avisos del usuario de la sesión)', () => 
           .set('Authorization', `Bearer ${a1}`)
           .send(cuerpo as object);
         expect(res.status, `${tipo} ${JSON.stringify(cuerpo)}`).toBe(400);
+      }
+    });
+
+    it('un tipo solo de app responde 400 con el motivo en español', async () => {
+      const res = await request(app)
+        .put('/api/notificaciones/preferencias/ficha_revocada')
+        .set('Authorization', `Bearer ${a1}`)
+        .send({ correo: false });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain(
+        'Ese tipo de aviso no tiene correo que configurar: solo se muestra en la campana',
+      );
+      const guardada = await pool.query(
+        `SELECT 1 FROM preferencias_notificacion WHERE id_usuario = $1 AND tipo = 'ficha_revocada'`,
+        [ids[CODES.A1]],
+      );
+      expect(guardada.rowCount).toBe(0);
+    });
+
+    it('PUT acepta los 5 tipos nuevos de la vitrina que llevan correo', async () => {
+      for (const tipo of [
+        'ficha_consentimiento_pendiente',
+        'ficha_en_revision',
+        'ficha_publicada',
+        'ficha_cambios',
+        'ficha_retirada',
+      ]) {
+        const res = await request(app)
+          .put(`/api/notificaciones/preferencias/${tipo}`)
+          .set('Authorization', `Bearer ${a1}`)
+          .send({ correo: false });
+        expect(res.status, tipo).toBe(200);
+        await request(app)
+          .put(`/api/notificaciones/preferencias/${tipo}`)
+          .set('Authorization', `Bearer ${a1}`)
+          .send({ correo: true });
       }
     });
   });
@@ -212,6 +254,7 @@ describe('Endpoints del proceso programado (CRON_SECRET)', () => {
         'pospuestosPorCuota',
         'reintentos',
         'sinConfigurar',
+        'vencidos',
       ].sort(),
     );
     const diario = await request(app)

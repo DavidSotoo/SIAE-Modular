@@ -8,6 +8,74 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-22 — Notificaciones, Fase 2: avisos de la vitrina
+
+**Rama:** `feat/notificaciones-fase2` (desde `main`). **Sin migración**: los 13
+tipos ya existían desde la 011. Detalle en `docs/notificaciones.md`.
+
+- **Qué:** avisos #7 a #13 de la vitrina (consentimiento pendiente, en
+  revisión, publicada, cambios, revocada, retirada y foto por moderar) y aviso
+  solo en la app a los mentores cuyas solicitudes de asesoría quedan
+  canceladas cuando otro mentor acepta (se reutiliza `asesoria_solicitada`).
+  "Correos que recibo" pasa a 11 interruptores en dos grupos (fieldset y
+  legend); los tipos solo de app no aparecen y la API los rechaza con 400.
+- **Llaves:** las transiciones usan el `id_auditoria`, porque una ficha pasa
+  varias veces por el mismo estado. Para eso `insertarAuditoria` ahora
+  devuelve el id, sin romper a quien lo ignora. El #7 y el #13 llevan el día
+  de America/Mexico_City, calculado en un solo lugar (`diaLocal`) y probado a
+  las 23:59 y a las 00:01 de Guadalajara.
+- **#7 solo con la ficha completa:** misma regla que el envío a revisión
+  (`camposFaltantes`, una sola lista). Avisar desde el primer guardado pediría
+  aceptar un borrador vacío.
+- **Correos superados:** si un cambio deja sin sentido un correo que aún no
+  sale, pasa a `omitido` (`superado`) en la misma transacción y antes de crear
+  el nuevo. Aplica a: #8/#9/#10 de la ficha que cambia de estado, el #7 propio
+  al aceptar o revocar, y el #5 de una solicitud cancelada. Solo toca
+  `pendiente`, nunca `enviando`. Se busca por llave con `LIKE` y los `_`
+  escapados; el prefijo `tipo:f<id>:` evita que la ficha 1 alcance a la 12.
+  Así, aprobar y revocar al mismo tiempo no deja salir un "tu ficha está
+  publicada" de una ficha que terminó en borrador (las dos operaciones bloquean
+  la fila de la ficha y se serializan).
+- **Correos vencidos:** producción aún no tiene Gmail y los correos se
+  acumulan. Un `pendiente` de más de 7 días pasa a `omitido` (`vencido`) al
+  inicio de `procesarBandeja`, antes de revisar el proveedor, y
+  `tomarPendientes` nunca toma uno así. La fase 1 se desplegó el 18 de
+  diciembre: si esto se despliega antes del 25, la primera corrida no omite
+  nada de la fase 1.
+- **Campana:** los enlaces sin hash (`/vitrina/proyectos/:slug`) son una
+  carga completa de página que cortaba el PATCH de "leído". Ahora el clic
+  normal espera la marca hasta 1 s y navega aunque falle. Ctrl, Cmd, Shift y
+  el clic central siguen abriendo otra pestaña (y también marcan leído).
+- **Error que ya existía (corregido):** si la actualización de la campana
+  llegaba con el foco de teclado en un aviso, el repintado destruía el enlace
+  y el foco caía al `<body>`: Escape cerraba el cajón en vez del panel. Pasaba
+  al abrir el panel con el servidor lento o con la actualización cada 60 s.
+  Apareció como falla intermitente del e2e de teclado de la Fase 1. Ahora el
+  foco vuelve al mismo aviso. Hay una prueba determinista que retiene la
+  respuesta: falla sin el arreglo.
+- **Pendientes:**
+  - Las solicitudes de retiro de fotos de eventos también entran a moderación
+    y **no** generan aviso en esta fase (decisión de producto; candidato a un
+    tipo propio o a ampliar el #13).
+  - [#36](https://github.com/DavidSotoo/SIAE-Modular/issues/36): el
+    consentimiento sigue vigente aunque cambie el contenido de la ficha. Va en
+    el siguiente PR y debe quedar resuelto antes de publicar la primera ficha
+    real.
+- **Verificación:**
+  - Backend: 424 pruebas (378 antes). Son 46 nuevas: cada evento con
+    destinatarios exactos, sin el actor, sin duplicados y con ROLLBACK;
+    cambio de día en Guadalajara; los casos de superados; concurrencia
+    aprobar/revocar; vencidos de 6 y 8 días con y sin proveedor;
+    preferencias; capturas de asunto, HTML y texto de los 5 correos nuevos.
+  - Frontend: 65 pruebas unitarias.
+  - E2E: 197 (177 antes). Flujo enviar → mentor ve el aviso → aprueba → el
+    equipo abre la ficha pública, con axe en escritorio y a 390 px; Ctrl+clic;
+    aviso #9 viejo a "Proyecto no encontrado"; 11 interruptores; foco de la
+    campana; plantillas a 600 y 390 px.
+  - Capturas en `docs/notificaciones/capturas/`.
+
+---
+
 ## 2026-12-17 — Notificaciones, Fase 1: campana y correos de servicio
 
 **Rama:** `feat/notificaciones-fase1` (desde `main`). **Migración 011.** Detalle

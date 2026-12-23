@@ -1,6 +1,7 @@
-// Mi Perfil → "Correos que recibo": un interruptor por cada tipo de aviso de
-// la Fase 1. Todos se pueden apagar; el aviso dentro de la app (campana)
-// siempre se crea. Cada cambio se guarda al momento; si falla, el
+// Mi Perfil → "Correos que recibo": un interruptor por cada tipo de aviso
+// que lleva correo (11), en dos grupos con fieldset y legend: "Protocolo y
+// asesoría" y "Vitrina". Todos se pueden apagar; el aviso dentro de la app
+// (campana) siempre se crea. Cada cambio se guarda al momento; si falla, el
 // interruptor vuelve a su estado y se avisa.
 import {
   getPreferenciasCorreo,
@@ -38,7 +39,65 @@ const TEXTOS: Record<TipoNotificacion, { nombre: string; detalle: string }> = {
     nombre: 'Respuesta de asesoría',
     detalle: 'El asesor aceptó o rechazó tu solicitud.',
   },
+  ficha_consentimiento_pendiente: {
+    nombre: 'Consentimiento pendiente',
+    detalle: 'Tu equipo espera que aceptes (o no) publicar su ficha.',
+  },
+  ficha_en_revision: {
+    nombre: 'Ficha por revisar',
+    detalle: 'Para asesores: un equipo envió su ficha de la vitrina.',
+  },
+  ficha_publicada: {
+    nombre: 'Ficha publicada',
+    detalle: 'Se aprobó la ficha de tu equipo y ya es pública.',
+  },
+  ficha_cambios: {
+    nombre: 'Cambios a la ficha',
+    detalle: 'Se pidieron cambios a la ficha de tu equipo, con el motivo.',
+  },
+  ficha_retirada: {
+    nombre: 'Ficha retirada',
+    detalle: 'La coordinación retiró la ficha de tu equipo de la vitrina.',
+  },
 };
+
+/** Grupos en el orden en que se muestran; cada tipo va en uno solo. */
+const GRUPOS: { id: string; titulo: string; tipos: readonly TipoNotificacion[] }[] = [
+  {
+    id: 'protocolo',
+    titulo: 'Protocolo y asesoría',
+    tipos: [
+      'protocolo_enviado',
+      'protocolo_correccion',
+      'protocolo_validado',
+      'proyecto_registrado',
+      'asesoria_solicitada',
+      'asesoria_respondida',
+    ],
+  },
+  {
+    id: 'vitrina',
+    titulo: 'Vitrina',
+    tipos: [
+      'ficha_consentimiento_pendiente',
+      'ficha_en_revision',
+      'ficha_publicada',
+      'ficha_cambios',
+      'ficha_retirada',
+    ],
+  },
+];
+
+function grupoHtml(grupo: (typeof GRUPOS)[number], preferencias: PreferenciaCorreo[]): string {
+  const items = preferencias.filter((p) => grupo.tipos.includes(p.tipo));
+  if (items.length === 0) return '';
+  return (
+    `<fieldset class="correos-recibo__grupo" id="${ID_CORREOS_QUE_RECIBO}-${grupo.id}">` +
+    `<legend class="correos-recibo__legend">${grupo.titulo}</legend>` +
+    `<ul class="correos-recibo__lista">${items.map(itemHtml).join('')}</ul>` +
+    '</fieldset>'
+  );
+}
 
 function itemHtml(p: PreferenciaCorreo): string {
   const id = `correo-${p.tipo}`;
@@ -82,8 +141,10 @@ export async function montarCorreosQueRecibo(destino: HTMLElement): Promise<void
   }
   if (!destino.isConnected) return;
 
-  destino.innerHTML =
-    encabezado + `<ul class="correos-recibo__lista">${preferencias.map(itemHtml).join('')}</ul>`;
+  // Solo los tipos que este cliente conoce (si la API agrega uno nuevo antes
+  // de actualizar el frontend, no se pinta un interruptor sin texto).
+  const conocidas = preferencias.filter((p) => Object.hasOwn(TEXTOS, p.tipo));
+  destino.innerHTML = encabezado + GRUPOS.map((g) => grupoHtml(g, conocidas)).join('');
 
   destino.querySelectorAll<HTMLInputElement>('.interruptor').forEach((input) => {
     input.addEventListener('change', async () => {
