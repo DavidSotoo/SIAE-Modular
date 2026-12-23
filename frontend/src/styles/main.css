@@ -3213,6 +3213,16 @@ html:not(.iconos-listos) .material-symbols-outlined {
   align-items: center;
   gap: var(--sp-2);
 }
+/* Tras guardar: "Aceptar esta versión" junto a Guardar (#36). */
+.mi-vitrina__oferta {
+  margin-top: var(--sp-3);
+}
+.mi-vitrina__oferta .btn {
+  margin-top: var(--sp-2);
+}
+#explicacion-consentimiento {
+  margin-bottom: var(--sp-3);
+}
 .subida-ficha {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));

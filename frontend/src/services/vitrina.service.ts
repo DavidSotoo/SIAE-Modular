@@ -120,7 +120,9 @@ export const guardarMiFicha = (f: EntradaFicha) => api.put<MiFicha>('/vitrina/mi
 export const enviarMiFicha = () => api.post<MiFicha>('/vitrina/mi-ficha/enviar', {});
 export const retirarMiFicha = (motivo: string) =>
   api.post<MiFicha>('/vitrina/mi-ficha/retirar', { motivo: motivo || null });
-export const darConsentimiento = () => api.post<MiFicha>('/vitrina/mi-ficha/consentimiento', {});
+/** Acepta lo que se vio: la referencia que devolvió GET mi-ficha (#36). */
+export const darConsentimiento = (referencia: string) =>
+  api.post<MiFicha>('/vitrina/mi-ficha/consentimiento', { referencia });
 export const revocarConsentimiento = () => api.delete<MiFicha>('/vitrina/mi-ficha/consentimiento');
 
 // ─── Mentor (y coordinacion): revision ─────────────────────────────────────

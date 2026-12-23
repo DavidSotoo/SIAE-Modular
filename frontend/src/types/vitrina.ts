@@ -266,12 +266,25 @@ export interface FichaDeEquipo {
   tecnologias: Tecnologia[];
 }
 
+/**
+ * Estado del consentimiento frente al contenido actual (#36). 'revocado' solo
+ * llega para la propia persona: para los demás, quien revocó se ve como
+ * 'pendiente' (no ha aceptado).
+ */
+export type EstadoConsentimiento = 'aceptado' | 'desactualizado' | 'pendiente' | 'revocado';
+
+/** Por qué un consentimiento quedó desactualizado. */
+export type MotivoDesactualizado = 'aviso' | 'contenido' | 'foto';
+
 export interface IntegranteConsentimiento {
   nombre: string;
   es_lider: boolean;
   es_yo: boolean;
+  estado: EstadoConsentimiento;
   vigente: boolean;
   otorgado_en: string | null;
+  /** Solo para la propia persona; vacío para los demás. */
+  motivos: MotivoDesactualizado[];
 }
 
 export interface MiFicha {
@@ -287,6 +300,8 @@ export interface MiFicha {
   integrantes: IntegranteConsentimiento[];
   consentimiento_completo: boolean;
   aviso: { version: string; texto: string };
+  /** Lo que esta respuesta muestra; POST consentimiento la exige. null sin ficha. */
+  referencia_contenido: string | null;
   fotos: MediaAdmin[];
   limites: { fotos: number; posters: number };
 }
@@ -326,7 +341,11 @@ export interface FichaEnRevision {
   folio: string | null;
   mentor: string | null;
   enviada_en: string;
-  integrantes: { nombre: string; vigente: boolean }[];
+  integrantes: {
+    nombre: string;
+    estado: Exclude<EstadoConsentimiento, 'revocado'>;
+    vigente: boolean;
+  }[];
   consentimiento_completo: boolean;
   tecnologias: string[];
   fotos_pendientes: number;
