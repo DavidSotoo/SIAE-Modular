@@ -380,7 +380,7 @@ export class MiVitrinaPage {
       <div class="info-box mi-vitrina__oferta" id="oferta-aceptar" tabindex="-1">
         <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span>
         <div>
-          <p><strong>Ficha guardada.</strong> Tu consentimiento no cubre esta versión todavía.
+          <p><strong>Guardaste los cambios.</strong> Tu consentimiento no cubre esta versión todavía.
             Si estás de acuerdo con lo que guardaste y con el
             <a href="#titulo-consentimiento" data-ir-aviso>aviso de consentimiento</a>, acéptala.</p>
           <button type="button" class="btn btn--primary" data-aceptar id="btn-aceptar-guardado"

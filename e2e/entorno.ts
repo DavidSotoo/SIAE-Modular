@@ -37,6 +37,10 @@ export const USUARIOS = {
   alumnaAvisos: { codigo: '980000005', nombre: 'E2E-Alma Avisos', rol: 'alumno' },
   companeroAvisos: { codigo: '980000006', nombre: 'E2E-Bruno Avisos', rol: 'alumno' },
   mentorAvisos: { codigo: '980000102', nombre: 'E2E-Marta Mentora Avisos', rol: 'mentor' },
+  // Equipo del consentimiento por contenido (#36), con su propio mentor.
+  alumnaContenido: { codigo: '980000007', nombre: 'E2E-Inés Contenido', rol: 'alumno' },
+  companeroContenido: { codigo: '980000008', nombre: 'E2E-Jorge Contenido', rol: 'alumno' },
+  mentorContenido: { codigo: '980000103', nombre: 'E2E-Nora Mentora Contenido', rol: 'mentor' },
 } as const;
 
 export type ClaveUsuario = keyof typeof USUARIOS;
@@ -75,6 +79,11 @@ export const VITRINA_E2E = {
       nombre: 'E2E-Bitácora de avisos del laboratorio',
       slug: 'e2e-bitacora-de-avisos-del-laboratorio',
     },
+  },
+  /** Equipo del consentimiento por contenido (consentimiento-contenido.spec.ts). */
+  contenido: {
+    proyecto: { titulo: 'E2E-Proyecto consentimiento por contenido', folio: 'E2E-V003' },
+    ficha: { nombre: 'E2E-Reservas de cubículos de estudio' },
   },
   /** La ficha que el equipo crea y publica durante la prueba. */
   ficha: {

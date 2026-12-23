@@ -135,8 +135,14 @@ test('el alumno edita su ficha, da su consentimiento y la envía a revisión', a
   );
 
   // El compañero acepta desde su sesión; al recargar, ya se puede enviar.
+  // Como la página: acepta lo que acaba de ver (referencia de GET mi-ficha, #36).
+  const cabecera = { Authorization: `Bearer ${sesionDe('companeroVitrina').token}` };
+  const vistaCompanero = await request.get(`${E2E.backendUrl}/api/vitrina/mi-ficha`, {
+    headers: cabecera,
+  });
   const res = await request.post(`${E2E.backendUrl}/api/vitrina/mi-ficha/consentimiento`, {
-    headers: { Authorization: `Bearer ${sesionDe('companeroVitrina').token}` },
+    headers: cabecera,
+    data: { referencia: (await vistaCompanero.json()).referencia_contenido },
   });
   expect(res.status()).toBe(200);
   await page.reload();

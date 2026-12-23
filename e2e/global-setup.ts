@@ -163,6 +163,22 @@ async function sembrarFichas(db: pg.Client, sesiones: Record<ClaveUsuario, Sesio
     pa.rows[0].id_proyecto,
   ]);
 
+  // Equipo del consentimiento por contenido (#36), con su propio mentor.
+  const pc = await db.query<{ id_proyecto: number }>(
+    `INSERT INTO projects (titulo, descripcion, estado_actual, id_mentor)
+     VALUES ($1, 'Reservas de cubículos de estudio de la biblioteca.', 'registrado', $2)
+     RETURNING id_proyecto`,
+    [VITRINA_E2E.contenido.proyecto.titulo, sesiones.mentorContenido.user.id],
+  );
+  await db.query(
+    `INSERT INTO project_members (id_proyecto, codigo_alumno, es_lider) VALUES ($1, $2, true), ($1, $3, false)`,
+    [pc.rows[0].id_proyecto, USUARIOS.alumnaContenido.codigo, USUARIOS.companeroContenido.codigo],
+  );
+  await db.query(`INSERT INTO folios (codigo_folio, id_proyecto) VALUES ($1, $2)`, [
+    VITRINA_E2E.contenido.proyecto.folio,
+    pc.rows[0].id_proyecto,
+  ]);
+
   await db.query(
     `INSERT INTO areas_interes (nombre) VALUES ('Desarrollo Tecnológico') ON CONFLICT (nombre) DO NOTHING`,
   );

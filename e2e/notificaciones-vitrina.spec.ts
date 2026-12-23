@@ -101,7 +101,14 @@ async function dejarListaParaEnviar(): Promise<void> {
     ).toBe(200);
   }
   for (const c of ['alumnaAvisos', 'companeroAvisos'] as const) {
-    expect((await api(c, 'POST', '/vitrina/mi-ficha/consentimiento')).status).toBe(200);
+    // Como la página: acepta lo que acaba de ver (referencia de GET mi-ficha, #36).
+    const vista = (await api(c, 'GET', '/vitrina/mi-ficha')).body as {
+      referencia_contenido: string;
+    };
+    const res = await api(c, 'POST', '/vitrina/mi-ficha/consentimiento', {
+      referencia: vista.referencia_contenido,
+    });
+    expect(res.status).toBe(200);
   }
   expect(['borrador', 'rechazada']).toContain((await estadoFicha())?.estado);
 }
