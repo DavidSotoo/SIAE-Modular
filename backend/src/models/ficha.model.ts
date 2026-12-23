@@ -372,6 +372,15 @@ export async function tecnologiasDeFicha(idFicha: number, db: Db = pool): Promis
   return res.rows;
 }
 
+/** Ids de las tecnologías de la ficha (para la huella del contenido). */
+export async function idsTecnologiasDeFicha(idFicha: number, db: Db = pool): Promise<number[]> {
+  const res = await db.query<{ id_skill: number }>(
+    `SELECT id_skill FROM vitrina_ficha_tecnologias WHERE id_ficha = $1 ORDER BY id_skill`,
+    [idFicha],
+  );
+  return res.rows.map((r) => r.id_skill);
+}
+
 /** Cuántos de los ids existen en el catálogo de skills. */
 export async function contarSkillsExistentes(ids: readonly number[]): Promise<number> {
   if (ids.length === 0) return 0;

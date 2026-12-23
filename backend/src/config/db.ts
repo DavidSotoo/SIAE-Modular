@@ -38,4 +38,24 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
   }
 }
 
+/**
+ * Lecturas que deben ver una sola foto de la base (REPEATABLE READ, solo
+ * lectura): p. ej. el contenido de la ficha que se muestra y la referencia
+ * que lo identifica salen del mismo instante, aunque alguien guarde en medio.
+ */
+export async function withSnapshot<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export default pool;

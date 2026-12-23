@@ -5,8 +5,12 @@
 //   - Una ficha no histórica solo existe para un proyecto 'registrado'. El
 //     folio que se muestra es el que emitió la coordinación; aquí nunca se genera.
 //   - El equipo edita solo en borrador o rechazada.
-//   - Enviar a revisión y aprobar exigen el consentimiento vigente (versión
-//     actual del aviso) de todos los integrantes actuales.
+//   - Enviar a revisión y aprobar exigen el consentimiento vigente de todos
+//     los integrantes actuales: versión actual del aviso, misma huella del
+//     contenido y sin fotos nuevas del equipo después de aceptar (#36; la
+//     regla vive en consentimiento.model y huellaFicha.service).
+//   - Aceptar exige la referencia de lo que la persona vio (GET mi-ficha). Si
+//     la ficha o el aviso cambió mientras lo leía: 409 y no se guarda nada.
 //   - Aprueba el mentor asignado (projects.id_mentor) o la coordinación.
 //   - Revocar con la ficha en revisión o publicada la regresa a borrador en la
 //     misma transacción, con la fila de la ficha bloqueada.
@@ -14,7 +18,7 @@
 //   - Los avisos (notificacion.service) van en la misma transacción que el
 //     cambio; sus correos se programan después del COMMIT.
 import type pg from 'pg';
-import { withTransaction } from '../config/db.js';
+import { withSnapshot, withTransaction } from '../config/db.js';
 import {
   actualizarDatosFicha,
   bloquearFicha,
@@ -50,9 +54,12 @@ import {
   otorgarConsentimiento,
   registrarEventoConsentimiento,
   revocarConsentimiento,
+  type EstadoConsentimiento,
   type EventoConsentimientoRow,
   type IntegranteConsentimientoRow,
+  type MotivoDesactualizado,
 } from '../models/consentimiento.model.js';
+import { huellaActual, huellaDeContenido, referenciaActual } from './huellaFicha.service.js';
 import {
   agendaAdminDeEvento,
   estadosDeFichas,
@@ -78,7 +85,7 @@ import {
   avisarFichaRetirada,
   avisarFichaRevocada,
   omitirConsentimientoPendienteSuperado,
-  omitirCorreosDeFichaSuperados,
+  omitirCorreosDeFichaRetirada,
   type FichaParaAviso,
 } from './notificacion.service.js';
 import { programarEnvio } from './correo.service.js';
@@ -104,15 +111,21 @@ const ESTADOS_EDITABLES: readonly EstadoFicha[] = ['borrador', 'rechazada'];
  * Aviso de consentimiento. Si el texto cambia, sube la versión: los
  * consentimientos de versiones anteriores dejan de contar para enviar o
  * aprobar (las fichas ya publicadas siguen publicadas).
+ * v2 (#36): todo el equipo debe estar de acuerdo, y si el contenido cambia se
+ * pide aceptar de nuevo. Tras una revocación solo se le pide aceptar otra vez
+ * a quien revocó (los demás siguen vigentes si el contenido no cambió).
  */
 export const AVISO_CONSENTIMIENTO = {
-  version: '2026-12-v1',
+  version: '2026-12-v2',
   texto:
     'Acepto que la ficha de mi proyecto modular se publique en la vitrina pública del CUCEI ' +
-    'con mi nombre completo, el contenido de la ficha y las fotos aprobadas por la ' +
-    'coordinación. No se publica mi correo ni mi código de alumno. Puedo revocar este ' +
-    'consentimiento cuando quiera: la ficha deja de ser pública de inmediato y vuelve a ' +
-    'borrador hasta que todo el equipo vuelva a aceptar y el mentor la apruebe otra vez.',
+    'con mi nombre completo, el contenido de la ficha tal como lo revisé y las fotos ' +
+    'aprobadas por la coordinación. No se publica mi correo ni mi código de alumno. Para ' +
+    'enviarla a revisión y publicarla, todo el equipo debe estar de acuerdo. Si el contenido ' +
+    'de la ficha cambia o el equipo sube una foto nueva, se me pedirá aceptar de nuevo. ' +
+    'Puedo revocar este consentimiento cuando quiera: la ficha deja de ser pública de ' +
+    'inmediato y vuelve a borrador; para publicarla otra vez tendré que volver a aceptar, el ' +
+    'equipo tendrá que enviarla a revisión y el mentor o la coordinación aprobarla.',
 } as const;
 
 let versionAvisoVigente: string = AVISO_CONSENTIMIENTO.version;
@@ -160,13 +173,32 @@ export interface EntradaAgenda {
   sala?: string | null;
 }
 
+/**
+ * Estado del consentimiento que ve OTRA persona (compañero o mentor):
+ * "revocó" nunca sale de la API para otros; se ve como "pendiente" (no ha
+ * aceptado), sin fecha ni motivo que permita deducirlo.
+ */
+export type EstadoConsentimientoVisible = Exclude<EstadoConsentimiento, 'revocado'>;
+
 /** Integrante tal como lo ve su equipo (sin ids ni correos). */
 export interface IntegranteVisible {
   nombre: string;
   es_lider: boolean;
   es_yo: boolean;
+  /** 'revocado' solo para la propia persona (es_yo). */
+  estado: EstadoConsentimiento;
   vigente: boolean;
+  /** Fecha de la aceptación (vigente o de una versión anterior); null en otro caso. */
   otorgado_en: string | null;
+  /** Por qué quedó desactualizado; solo para la propia persona, vacío para los demás. */
+  motivos: MotivoDesactualizado[];
+}
+
+/** Integrante tal como lo ve el mentor en sus revisiones. */
+export interface IntegranteRevision {
+  nombre: string;
+  estado: EstadoConsentimientoVisible;
+  vigente: boolean;
 }
 
 export interface FichaDeEquipo {
@@ -202,6 +234,11 @@ export interface MiFicha {
   integrantes: IntegranteVisible[];
   consentimiento_completo: boolean;
   aviso: { version: string; texto: string };
+  /**
+   * Referencia de lo que esta respuesta muestra (versión del aviso, contenido
+   * y fotos que cuentan). POST consentimiento la exige. null sin ficha.
+   */
+  referencia_contenido: string | null;
   fotos: MediaRow[];
   limites: { fotos: number; posters: number };
 }
@@ -222,7 +259,7 @@ export interface FichaEnRevision {
   folio: string | null;
   mentor: string | null;
   enviada_en: string;
-  integrantes: { nombre: string; vigente: boolean }[];
+  integrantes: IntegranteRevision[];
   consentimiento_completo: boolean;
   tecnologias: string[];
   fotos_pendientes: number;
@@ -401,18 +438,21 @@ async function transicionar(
 }
 
 /**
- * Exige el consentimiento vigente de todos los integrantes actuales. Si falta
- * alguno responde con sus nombres (sin correos ni ids).
+ * Exige el consentimiento vigente (regla #36) de todos los integrantes
+ * actuales. Si falta alguno responde con sus nombres (sin correos ni ids, y
+ * sin decir si no respondió, revocó o aceptó una versión anterior).
+ * Se llama con la fila de la ficha bloqueada.
  */
 async function asegurarConsentimientoCompleto(
   idProyecto: number,
-  idFicha: number,
+  ficha: FichaRow,
   client: pg.PoolClient,
 ): Promise<void> {
   const integrantes = await integrantesConConsentimiento(
     idProyecto,
-    idFicha,
+    ficha.id_ficha,
     versionAviso(),
+    await huellaActual(ficha, client),
     client,
   );
   const faltan = integrantes.filter((i) => !i.vigente).map((i) => i.nombre);
@@ -477,11 +517,10 @@ async function conReintentoDeSlug<T>(fn: () => Promise<T>): Promise<T> {
   throw conflict('No se pudo generar un identificador único para la ficha, intenta de nuevo');
 }
 
-async function aFichaDeEquipo(f: FichaRow): Promise<FichaDeEquipo> {
-  const [tecnologias, area] = await Promise.all([
-    tecnologiasDeFicha(f.id_ficha),
-    nombreDeArea(f.id_area),
-  ]);
+async function aFichaDeEquipo(f: FichaRow, db: pg.PoolClient): Promise<FichaDeEquipo> {
+  // Secuencial: un mismo client no admite consultas en paralelo.
+  const tecnologias = await tecnologiasDeFicha(f.id_ficha, db);
+  const area = await nombreDeArea(f.id_area);
   return {
     id_ficha: f.id_ficha,
     slug: f.slug,
@@ -507,26 +546,78 @@ function paraAviso(f: FichaRow): FichaParaAviso {
   return { id_ficha: f.id_ficha, id_proyecto: f.id_proyecto, nombre: f.nombre, slug: f.slug };
 }
 
+/**
+ * Lo que ve otra persona del consentimiento de un integrante. "Revocó" se
+ * muestra como "no ha aceptado", igual que quien no ha respondido: ni la
+ * fecha ni el motivo permiten distinguirlos.
+ */
+function estadoParaOtros(i: IntegranteConsentimientoRow): EstadoConsentimientoVisible {
+  return i.estado === 'revocado' ? 'pendiente' : i.estado;
+}
+
 function aIntegranteVisible(i: IntegranteConsentimientoRow, idYo: number): IntegranteVisible {
+  const esYo = i.id_usuario === idYo;
+  const estado = esYo ? i.estado : estadoParaOtros(i);
+  const conFecha = (estado === 'aceptado' || estado === 'desactualizado') && i.otorgado_en;
   return {
     nombre: i.nombre,
     es_lider: i.es_lider,
-    es_yo: i.id_usuario === idYo,
+    es_yo: esYo,
+    estado,
     vigente: i.vigente,
-    otorgado_en: i.vigente && i.otorgado_en ? i.otorgado_en.toISOString() : null,
+    otorgado_en: conFecha ? i.otorgado_en!.toISOString() : null,
+    motivos: esYo ? i.motivos : [],
   };
+}
+
+/**
+ * #7 con la ficha ya completa (misma regla que el envío): avisa a quien no
+ * ha respondido y a quien aceptó una versión anterior. Con la ficha
+ * incompleta todavía no hay nada que aceptar. Recibe la ficha releída DESPUÉS
+ * del cambio (con la fila bloqueada), en la misma transacción.
+ * La usan guardarMiFicha y el registro de una foto del equipo (media.service).
+ */
+export async function avisarConsentimientoSiCompleta(
+  ficha: FichaRow,
+  actor: number,
+  client: pg.PoolClient,
+): Promise<number[]> {
+  if (ficha.id_proyecto === null || camposFaltantes(ficha).length > 0) return [];
+  return avisarConsentimientoPendiente(client, {
+    ficha: paraAviso(ficha),
+    version: versionAviso(),
+    huella: await huellaActual(ficha, client),
+    actor,
+  });
 }
 
 // ─── Alumno: mi ficha ──────────────────────────────────────────────────────
 
+/**
+ * Todo sale de UNA foto de la base (withSnapshot): el contenido, las fotos y
+ * la referencia que POST consentimiento exige describen exactamente lo mismo,
+ * aunque alguien guarde mientras se arma la respuesta.
+ */
 export async function obtenerMiFicha(idUsuario: number): Promise<MiFicha> {
-  const proyecto = await proyectoDelAlumno(idUsuario);
-  const ficha = await obtenerFichaDeProyecto(proyecto.id_proyecto);
+  return withSnapshot((client) => armarMiFicha(idUsuario, client));
+}
+
+async function armarMiFicha(idUsuario: number, client: pg.PoolClient): Promise<MiFicha> {
+  const proyecto = await proyectoDelAlumno(idUsuario, client);
+  const ficha = await obtenerFichaDeProyecto(proyecto.id_proyecto, client);
+  const version = versionAviso();
+  const huella = ficha ? await huellaActual(ficha, client) : null;
   const integrantes = await integrantesConConsentimiento(
     proyecto.id_proyecto,
     ficha?.id_ficha ?? null,
-    versionAviso(),
+    version,
+    huella,
+    client,
   );
+  const fichaDeEquipo = ficha ? await aFichaDeEquipo(ficha, client) : null;
+  const fotos = ficha ? await listarMediaDeFicha(ficha.id_ficha, client) : [];
+  const referencia =
+    ficha && huella ? await referenciaActual(ficha, version, huella, client) : null;
   return {
     proyecto: {
       titulo: proyecto.titulo,
@@ -536,11 +627,12 @@ export async function obtenerMiFicha(idUsuario: number): Promise<MiFicha> {
       mentor: proyecto.mentor_nombre,
       puede_tener_ficha: proyecto.estado_actual === 'registrado',
     },
-    ficha: ficha ? await aFichaDeEquipo(ficha) : null,
+    ficha: fichaDeEquipo,
     integrantes: integrantes.map((i) => aIntegranteVisible(i, idUsuario)),
     consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
-    aviso: { version: versionAviso(), texto: AVISO_CONSENTIMIENTO.texto },
-    fotos: ficha ? await listarMediaDeFicha(ficha.id_ficha) : [],
+    aviso: { version, texto: AVISO_CONSENTIMIENTO.texto },
+    referencia_contenido: referencia,
+    fotos,
     limites: { fotos: MAX_FOTOS_FICHA, posters: MAX_POSTERS_FICHA },
   };
 }
@@ -552,14 +644,9 @@ export async function obtenerMiFicha(idUsuario: number): Promise<MiFicha> {
 export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): Promise<MiFicha> {
   const { datos, tecnologias } = await validarDatos(entrada);
 
-  /**
-   * #7: con la ficha ya completa (misma regla que el envío), avisa a quien
-   * no ha respondido. Con la ficha incompleta todavía no hay nada que aceptar.
-   */
-  const avisarSiCompleta = (ficha: FichaParaAviso, client: pg.PoolClient) =>
-    camposFaltantes(datos).length > 0
-      ? Promise.resolve([])
-      : avisarConsentimientoPendiente(client, { ficha, version: versionAviso(), actor: idUsuario });
+  /** #7 sobre la ficha tal como quedó guardada (releída en la transacción). */
+  const avisarSiCompleta = async (idFicha: number, client: pg.PoolClient) =>
+    avisarConsentimientoSiCompleta((await obtenerFicha(idFicha, client))!, idUsuario, client);
 
   const correos = await conReintentoDeSlug(() =>
     withTransaction(async (client) => {
@@ -579,7 +666,7 @@ export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): 
           'Ficha creada por el equipo',
           client,
         );
-        return avisarSiCompleta(paraAviso(nueva), client);
+        return avisarSiCompleta(nueva.id_ficha, client);
       }
 
       if (actual.estado_publicacion === 'retirada') {
@@ -595,7 +682,7 @@ export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): 
       }
       await actualizarDatosFicha(actual.id_ficha, slug, datos, client);
       await reemplazarTecnologias(actual.id_ficha, tecnologias, client);
-      return avisarSiCompleta({ ...paraAviso(actual), nombre: datos.nombre, slug }, client);
+      return avisarSiCompleta(actual.id_ficha, client);
     }),
   );
   programarEnvio(correos);
@@ -611,7 +698,7 @@ export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
     if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
     asegurarTransicionFicha(ficha.estado_publicacion, 'en_revision');
     asegurarFichaCompleta(ficha);
-    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
+    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha, client);
     const idAuditoria = await transicionar(
       ficha,
       { estado: 'en_revision', motivoRechazo: null },
@@ -648,18 +735,36 @@ export async function retirarMiFicha(idUsuario: number, motivo?: string | null):
       comentario ? `Retirada por el equipo: ${comentario}` : 'Retirada por el equipo',
       client,
     );
-    // Sin aviso (lo decidió el propio equipo), pero los correos #8-#10
+    // Sin aviso (lo decidió el propio equipo), pero los correos #7-#10
     // pendientes de esta ficha ya no corresponden.
-    await omitirCorreosDeFichaSuperados(client, ficha.id_ficha);
+    await omitirCorreosDeFichaRetirada(client, ficha.id_ficha);
   });
   return obtenerMiFicha(idUsuario);
 }
 
+export const MENSAJE_FICHA_CAMBIO =
+  'La ficha o el aviso de consentimiento cambió mientras lo revisabas. Revísalo de nuevo antes de aceptar.';
+
 /**
- * Otorga (o renueva a la versión vigente) el consentimiento propio. La fila
- * vigente y el evento del historial van en la misma transacción.
+ * Otorga (o renueva) el consentimiento propio sobre lo que la persona vio.
+ * `referencia` es la que devolvió GET mi-ficha; se compara con la referencia
+ * actual calculada con la fila de la ficha BLOQUEADA (guardar y subir fotos
+ * bloquean la misma fila): si la ficha, sus fotos o el aviso cambiaron
+ * mientras la persona leía, 409 y no se guarda nada. La fila vigente y el
+ * evento del historial (con la huella) van en la misma transacción.
+ * Se puede aceptar en cualquier estado, también en revisión: así un
+ * consentimiento desactualizado se renueva sin editar y el mentor puede aprobar.
  */
-export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
+export async function darConsentimiento(
+  idUsuario: number,
+  referencia: string | null | undefined,
+): Promise<MiFicha> {
+  if (!referencia) {
+    throw badRequest(
+      'Recarga la página para revisar la versión actual de la ficha antes de aceptar.',
+      'REFERENCIA_REQUERIDA',
+    );
+  }
   await withTransaction(async (client) => {
     const proyecto = await proyectoDelAlumno(idUsuario, client);
     const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
@@ -667,8 +772,19 @@ export async function darConsentimiento(idUsuario: number): Promise<MiFicha> {
       throw notFound('Tu equipo todavía no tiene ficha: guárdala primero', 'SIN_FICHA');
     }
     const version = versionAviso();
-    await otorgarConsentimiento(idUsuario, ficha.id_ficha, version, client);
-    await registrarEventoConsentimiento(idUsuario, ficha.id_ficha, 'otorgado', version, client);
+    const huella = await huellaActual(ficha, client);
+    if ((await referenciaActual(ficha, version, huella, client)) !== referencia) {
+      throw conflict(MENSAJE_FICHA_CAMBIO, 'FICHA_CAMBIO_AL_ACEPTAR');
+    }
+    await otorgarConsentimiento(idUsuario, ficha.id_ficha, version, huella, client);
+    await registrarEventoConsentimiento(
+      idUsuario,
+      ficha.id_ficha,
+      'otorgado',
+      version,
+      huella,
+      client,
+    );
     await omitirConsentimientoPendienteSuperado(client, ficha.id_ficha, idUsuario);
   });
   return obtenerMiFicha(idUsuario);
@@ -686,15 +802,17 @@ export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> 
     const proyecto = await proyectoDelAlumno(idUsuario, client);
     const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
     if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
-    const versionRevocada = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
-    if (versionRevocada === null) {
+    const revocado = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
+    if (revocado === null) {
       throw conflict('No tenías un consentimiento activo para esta ficha', 'SIN_CONSENTIMIENTO');
     }
+    // El evento guarda la versión y la huella de lo que se deja de aceptar.
     await registrarEventoConsentimiento(
       idUsuario,
       ficha.id_ficha,
       'revocado',
-      versionRevocada,
+      revocado.version,
+      revocado.huella,
       client,
     );
     await omitirConsentimientoPendienteSuperado(client, ficha.id_ficha, idUsuario);
@@ -770,12 +888,15 @@ export async function listarRevisiones(actor: Actor): Promise<FichaEnRevision[]>
   const filas = await listarEnRevision(actor.rol === 'admin' ? null : actor.id);
   return Promise.all(
     filas.map(async (f) => {
-      const [integrantes, tecnologias] = await Promise.all([
+      const tecnologias = await tecnologiasDeFicha(f.id_ficha);
+      const huella = huellaDeContenido(
+        f,
+        tecnologias.map((t) => t.id_skill),
+      );
+      const integrantes =
         f.id_proyecto === null
-          ? Promise.resolve([])
-          : integrantesConConsentimiento(f.id_proyecto, f.id_ficha, versionAviso()),
-        tecnologiasDeFicha(f.id_ficha),
-      ]);
+          ? []
+          : await integrantesConConsentimiento(f.id_proyecto, f.id_ficha, versionAviso(), huella);
       return {
         id_ficha: f.id_ficha,
         slug: f.slug,
@@ -792,7 +913,12 @@ export async function listarRevisiones(actor: Actor): Promise<FichaEnRevision[]>
         folio: f.codigo_folio,
         mentor: f.mentor_nombre,
         enviada_en: f.updated_at.toISOString(),
-        integrantes: integrantes.map((i) => ({ nombre: i.nombre, vigente: i.vigente })),
+        // Misma regla que el equipo; "revocó" se ve como "no ha aceptado".
+        integrantes: integrantes.map((i) => ({
+          nombre: i.nombre,
+          estado: estadoParaOtros(i),
+          vigente: i.vigente,
+        })),
         consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
         tecnologias: tecnologias.map((t) => t.nombre),
         fotos_pendientes: f.fotos_pendientes,
@@ -810,7 +936,7 @@ export async function aprobarFicha(
     const { ficha, proyecto } = await fichaParaRevisar(idFicha, actor, client);
     asegurarTransicionFicha(ficha.estado_publicacion, 'publicada');
     asegurarRegistrado(proyecto);
-    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha.id_ficha, client);
+    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha, client);
     const idAuditoria = await transicionar(
       ficha,
       { estado: 'publicada', aprobadaPor: actor.id, motivoRechazo: null, marcarPublicada: true },

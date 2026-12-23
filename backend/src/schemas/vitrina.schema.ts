@@ -122,6 +122,13 @@ export const historicoBody = fichaBody.extend({
 
 export const motivoBody = z.object({ motivo: textoOpcional(5000) });
 
+/**
+ * Aceptar la ficha: la referencia del contenido que la persona vio (la da
+ * GET mi-ficha). Opcional aquí para que su ausencia (una página vieja en
+ * caché) dé el mensaje del service (REFERENCIA_REQUERIDA) y no uno genérico.
+ */
+export const consentimientoBody = z.object({ referencia: z.string().max(200).optional() });
+
 export const accionFichaBody = z.object({
   accion: z.enum(['retirar', 'restaurar', 'destacar', 'quitar_destacado']),
   comentario: textoOpcional(5000),

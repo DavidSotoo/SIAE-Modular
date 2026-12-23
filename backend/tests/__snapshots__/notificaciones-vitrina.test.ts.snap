@@ -72,7 +72,7 @@ exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #
 <tr><td style="padding:28px;">
 <h1 style="margin:0 0 20px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:22px;line-height:1.3;color:#111827;">Tu equipo espera tu respuesta para publicar su ficha</h1>
 <p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Hola, Ana López:</p>
-<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.</p>
+<p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v2). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.</p><p style="margin:0 0 16px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;line-height:1.5;color:#1f2937;">Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-radius:6px;background-color:#003366;">
 <a href="https://siae.ejemplo.invalid/#/mi-vitrina" style="display:inline-block;padding:12px 22px;font-family:Arial, 'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">Responder en Mi vitrina</a>
 </td></tr></table>
@@ -93,7 +93,7 @@ exports[`Plantillas de los correos de la vitrina > asunto, HTML y texto de #7, #
 
 Hola, Ana López:
 
-La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.
+La ficha «TEST-Sistema de gestión de inventarios» está lista y falta tu consentimiento (aviso versión 2026-12-v2). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.
 
 Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.
 

@@ -32,6 +32,8 @@ export interface MediaRow {
   /** Solicitud de retiro pendiente de decidir (la foto sigue visible). */
   retiro_solicitado_en: Date | null;
   subido_por: number;
+  /** Se fija al registrar; las de la coordinación no invalidan consentimientos. */
+  subida_por_coordinacion: boolean;
   created_at: Date;
 }
 
@@ -104,6 +106,7 @@ export interface NuevaMedia {
   idFicha: number | null;
   estado: EstadoMedia;
   subidoPor: number;
+  subidaPorCoordinacion: boolean;
 }
 
 type Db = pg.PoolClient | pg.Pool;
@@ -246,10 +249,13 @@ export async function contarMediaActivaDeEvento(idEvento: number, db: Db = pool)
 
 export async function insertarMedia(m: NuevaMedia, client: pg.PoolClient): Promise<MediaRow> {
   const res = await client.query<MediaRow>(
+    // created_at con clock_timestamp(), no now(): una foto de ficha se inserta
+    // con la fila de la ficha bloqueada, y su hora debe ser la de después del
+    // bloqueo para compararse con otorgado_en (consentimiento.model).
     `INSERT INTO media
        (url, proveedor_id, tipo, ancho, alto, bytes, texto_alt, credito, id_evento, id_ficha,
-        estado, subido_por)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        estado, subido_por, subida_por_coordinacion, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, clock_timestamp())
      RETURNING *`,
     [
       m.url,
@@ -264,6 +270,7 @@ export async function insertarMedia(m: NuevaMedia, client: pg.PoolClient): Promi
       m.idFicha,
       m.estado,
       m.subidoPor,
+      m.subidaPorCoordinacion,
     ],
   );
   return res.rows[0];
@@ -333,8 +340,8 @@ export async function listarFotosAprobadasDeEvento(idEvento: number): Promise<Fo
 }
 
 /** Todas las fotos de una ficha (para su equipo y la coordinacion). */
-export async function listarMediaDeFicha(idFicha: number): Promise<MediaRow[]> {
-  const res = await pool.query<MediaRow>(
+export async function listarMediaDeFicha(idFicha: number, db: Db = pool): Promise<MediaRow[]> {
+  const res = await db.query<MediaRow>(
     `SELECT * FROM media WHERE id_ficha = $1 ORDER BY (tipo = 'poster') DESC, created_at, id_media`,
     [idFicha],
   );

@@ -42,7 +42,10 @@ import {
   type NotificacionFila,
 } from '../models/notificacion.model.js';
 import { omitirSuperados } from '../models/correoSalida.model.js';
-import { integrantesConConsentimiento } from '../models/consentimiento.model.js';
+import {
+  integrantesConConsentimiento,
+  type IntegranteConsentimientoRow,
+} from '../models/consentimiento.model.js';
 import { notFound } from '../utils/errors.js';
 import { registrar } from '../utils/registro.js';
 
@@ -328,6 +331,17 @@ function eventoFichaDelDia(id_ficha: number): string {
   return `f${id_ficha}:d${diaLocal()}`;
 }
 
+/**
+ * Llave del #7: además del día, el id del último evento de consentimiento de
+ * esa persona en la ficha ("c0" si nunca respondió). Sigue habiendo máximo uno
+ * al día mientras no responda; si responde (acepta) después del último aviso,
+ * el id cambia y el siguiente cambio de la ficha vuelve a avisarle el mismo
+ * día. El patrón de superados ("tipo:f12:%" + ":u5") sigue coincidiendo.
+ */
+function eventoConsentimientoPendiente(id_ficha: number, ultimo_evento: string | null): string {
+  return `${eventoFichaDelDia(id_ficha)}:c${ultimo_evento ?? '0'}`;
+}
+
 const TIPOS_SUPERADOS_POR_CAMBIO: readonly TipoNotificacion[] = [
   'ficha_en_revision',
   'ficha_publicada',
@@ -347,6 +361,25 @@ export async function omitirCorreosDeFichaSuperados(
   return omitirSuperados(
     client,
     TIPOS_SUPERADOS_POR_CAMBIO.map((t) => patronFicha(t, id_ficha)),
+  );
+}
+
+/**
+ * La ficha se retira (el equipo o la coordinación): además de los #8-#10, los
+ * #7 pendientes de esa ficha ya no corresponden. Aprobar o revocar no los
+ * toca: por eso el #7 no va en TIPOS_SUPERADOS_POR_CAMBIO.
+ */
+export async function omitirCorreosDeFichaRetirada(
+  client: pg.PoolClient,
+  id_ficha: number,
+): Promise<number> {
+  const tipos: TipoNotificacion[] = [
+    ...TIPOS_SUPERADOS_POR_CAMBIO,
+    'ficha_consentimiento_pendiente',
+  ];
+  return omitirSuperados(
+    client,
+    tipos.map((t) => patronFicha(t, id_ficha)),
   );
 }
 
@@ -373,38 +406,109 @@ function conMotivo(intro: string, motivo: string, cierre = ''): string {
 }
 
 /**
- * 7. Se crea o edita la ficha, ya completa, y faltan consentimientos: avisa a
- * quienes no han respondido a la versión vigente del aviso. Quien revocó ya
- * decidió y no recibe nada. Máximo uno por ficha y persona al día.
+ * Arma un cuerpo con el nombre de la ficha recortado para que TODO quepa en
+ * MAX_CUERPO: así crearAvisos nunca corta el final (en el #7, la frase
+ * "Puedes no aceptar…"). El nombre usa a lo más `max` caracteres.
+ */
+function cuerpoConNombre(
+  f: FichaParaAviso,
+  max: number,
+  armar: (nombre: string) => string,
+): string {
+  // nombreFicha agrega las comillas «» (2 caracteres).
+  const disponible = Math.max(10, Math.min(max, MAX_CUERPO - armar('').length - 2));
+  return armar(nombreFicha(f, disponible));
+}
+
+const NO_ACEPTAR =
+  'Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión.';
+
+/** Texto del #7 según la situación de la persona. */
+function avisoConsentimiento(
+  f: FichaParaAviso,
+  version: string,
+  i: IntegranteConsentimientoRow,
+): { titulo: string; cuerpo: string } {
+  if (i.estado === 'desactualizado' && i.motivos.includes('aviso')) {
+    // Si hay varios motivos, gana el del aviso: es lo que hay que leer.
+    return {
+      titulo: 'Cambió el aviso de consentimiento de tu ficha',
+      cuerpo: cuerpoConNombre(
+        f,
+        100,
+        (n) =>
+          `El aviso de consentimiento para publicar la ficha ${n} cambió desde que lo aceptaste. ` +
+          `La versión vigente es la ${version}: revísala en Mi vitrina y, si estás de acuerdo, ` +
+          'acéptala. Tu consentimiento anterior ya no cuenta para enviarla a revisión.\n\n' +
+          NO_ACEPTAR,
+      ),
+    };
+  }
+  if (i.estado === 'desactualizado') {
+    return {
+      titulo: 'La ficha cambió desde que la aceptaste',
+      cuerpo: cuerpoConNombre(
+        f,
+        100,
+        (n) =>
+          `La ficha ${n} cambió desde que la aceptaste: se editó su contenido o el equipo subió ` +
+          'una foto nueva. Tu consentimiento anterior ya no cuenta para enviarla a revisión. ' +
+          'Revisa la versión actual en Mi vitrina y, si estás de acuerdo, acéptala ' +
+          `(aviso versión ${version}).\n\n` +
+          NO_ACEPTAR,
+      ),
+    };
+  }
+  return {
+    titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
+    cuerpo: cuerpoConNombre(
+      f,
+      100,
+      (n) =>
+        `La ficha ${n} está lista y falta tu consentimiento ` +
+        `(aviso versión ${version}). Si aceptas, se publicaría en la vitrina pública del CUCEI ` +
+        'con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; ' +
+        'nunca tu correo ni tu código de alumno.\n\n' +
+        `${NO_ACEPTAR} Si aceptas, puedes revocarlo cuando quieras.`,
+    ),
+  };
+}
+
+/**
+ * 7. La ficha, ya completa, cambia (se guarda o el equipo sube una foto) y
+ * faltan consentimientos: avisa a quien no ha respondido y a quien aceptó una
+ * versión anterior (del contenido o del aviso), con un texto para cada caso.
+ * Quien revocó ya decidió y no recibe nada. Máximo uno por ficha y persona al
+ * día, salvo que la persona haya respondido después del último aviso (ver
+ * eventoConsentimientoPendiente).
  */
 export async function avisarConsentimientoPendiente(
   client: pg.PoolClient,
-  e: { ficha: FichaParaAviso; version: string; actor: number },
+  e: { ficha: FichaParaAviso; version: string; huella: string; actor: number },
 ): Promise<number[]> {
   if (e.ficha.id_proyecto === null) return [];
   const integrantes = await integrantesConConsentimiento(
     e.ficha.id_proyecto,
     e.ficha.id_ficha,
     e.version,
+    e.huella,
     client,
   );
-  const sinResponder = integrantes
-    .filter((i) => !i.vigente && i.revocado_en === null)
-    .map((i) => i.id_usuario);
-  if (sinResponder.length === 0) return [];
-  return crearAvisos(client, sinResponder, e.actor, {
-    tipo: 'ficha_consentimiento_pendiente',
-    titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
-    cuerpo:
-      `La ficha ${nombreFicha(e.ficha, 100)} está lista y falta tu consentimiento ` +
-      `(aviso versión ${e.version}). Si aceptas, se publicaría en la vitrina pública del CUCEI ` +
-      'con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; ' +
-      'nunca tu correo ni tu código de alumno.\n\n' +
-      'Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. ' +
-      'Si aceptas, puedes revocarlo cuando quieras.',
-    enlace: RUTA_MI_VITRINA,
-    evento: eventoFichaDelDia(e.ficha.id_ficha),
-  });
+  const pendientes: number[] = [];
+  for (const i of integrantes) {
+    if (i.estado !== 'pendiente' && i.estado !== 'desactualizado') continue;
+    const { titulo, cuerpo } = avisoConsentimiento(e.ficha, e.version, i);
+    pendientes.push(
+      ...(await crearAvisos(client, [i.id_usuario], e.actor, {
+        tipo: 'ficha_consentimiento_pendiente',
+        titulo,
+        cuerpo,
+        enlace: RUTA_MI_VITRINA,
+        evento: eventoConsentimientoPendiente(e.ficha.id_ficha, i.ultimo_evento),
+      })),
+    );
+  }
+  return pendientes;
 }
 
 /** 8. El equipo envía la ficha a revisión: avisa al mentor asignado. */
@@ -412,6 +516,9 @@ export async function avisarFichaEnRevision(
   client: pg.PoolClient,
   e: { ficha: FichaParaAviso; id_auditoria: number; actor: number },
 ): Promise<number[]> {
+  // Los "necesita cambios" (#10) anteriores de esta ficha que sigan
+  // pendientes ya no aplican: el equipo ya la corrigió y la envió.
+  await omitirSuperados(client, [patronFicha('ficha_cambios', e.ficha.id_ficha)]);
   if (e.ficha.id_proyecto === null) return [];
   const p = await proyecto(client, e.ficha.id_proyecto);
   if (p.id_mentor === null) {
@@ -491,7 +598,7 @@ export async function avisarFichaRevocada(
   await crearAvisos(client, integrantes, e.actor, {
     tipo: 'ficha_revocada',
     titulo: 'Tu ficha de la vitrina volvió a borrador',
-    cuerpo: `Un integrante retiró su consentimiento para publicar ${nombreFicha(e.ficha, 200)}. La ficha volvió a borrador y ${situacion}. Para publicarla, todo el equipo debe aceptar de nuevo y enviarla otra vez a revisión.`,
+    cuerpo: `Un integrante retiró su consentimiento para publicar ${nombreFicha(e.ficha, 200)}. La ficha volvió a borrador y ${situacion}. Para publicarla otra vez, todo el equipo debe estar de acuerdo: quien lo retiró tiene que volver a aceptar y luego deben enviarla a revisión.`,
     enlace: RUTA_MI_VITRINA,
     evento,
     soloApp: true,
@@ -517,7 +624,7 @@ export async function avisarFichaRetirada(
   client: pg.PoolClient,
   e: { ficha: FichaParaAviso; id_auditoria: number; actor: number; motivo: string | null },
 ): Promise<number[]> {
-  await omitirCorreosDeFichaSuperados(client, e.ficha.id_ficha);
+  await omitirCorreosDeFichaRetirada(client, e.ficha.id_ficha);
   if (e.ficha.id_proyecto === null) return [];
   const integrantes = await findIdsIntegrantes(client, e.ficha.id_proyecto);
   const intro = `La coordinación retiró ${nombreFicha(e.ficha)} de la vitrina pública.`;

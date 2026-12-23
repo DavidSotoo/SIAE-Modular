@@ -6,7 +6,6 @@ import {
   accionCoordinacion,
   aprobarFicha,
   crearHistorico,
-  darConsentimiento,
   enviarMiFicha,
   fijarVersionAvisoParaPruebas,
   guardarMiFicha,
@@ -29,6 +28,7 @@ import type { FakeStorageProvider } from '../src/storage/fake.provider.js';
 import {
   CODES,
   PNG_1X1,
+  aceptar,
   cerrarPool,
   crearProyecto,
   fichaCompleta,
@@ -108,7 +108,7 @@ async function equipo(conMentor = true): Promise<number> {
 }
 
 async function consentimientoDeTodos(): Promise<void> {
-  for (const c of [CODES.A1, CODES.A2, CODES.A3]) await darConsentimiento(id(c));
+  for (const c of [CODES.A1, CODES.A2, CODES.A3]) await aceptar(id(c));
 }
 
 /** Ficha completa, con el consentimiento de todos y enviada a revisión. */
@@ -195,7 +195,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     expect(quienes(filas)).toEqual([CODES.A2, CODES.A3]);
     const [a] = filas;
     expect(a.enlace).toBe('#/mi-vitrina');
-    expect(a.cuerpo).toContain('aviso versión 2026-12-v1');
+    expect(a.cuerpo).toContain('aviso versión 2026-12-v2');
     expect(a.cuerpo).toContain('nombre completo, el contenido de la ficha y las fotos');
     expect(a.cuerpo).toContain('Puedes no aceptar');
     expect(a.cuerpo.endsWith('…')).toBe(false); // cabe completo en 500
@@ -232,7 +232,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     expect(llaves[1]).toContain(':d2026-12-22:');
   });
 
-  it('quien aceptó o revocó no lo recibe; quien aceptó una versión anterior, sí', async () => {
+  it('quien revocó no lo recibe; quien aceptó otro contenido u otra versión del aviso, sí (con su texto)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     horaMx('2026-12-21T10:00:00');
     await crearProyecto(
@@ -241,22 +241,28 @@ describe('#7 ficha_consentimiento_pendiente', () => {
       id(CODES.M1),
     );
     await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: null }));
-    await darConsentimiento(id(CODES.A2)); // acepta
-    await darConsentimiento(id(CODES.A3));
+    await aceptar(id(CODES.A2)); // acepta
+    await aceptar(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A3)); // revoca
     fijarVersionAvisoParaPruebas('2026-12-v0');
-    await darConsentimiento(id(CODES.A4)); // acepta una versión que luego cambia
+    await aceptar(id(CODES.A4)); // acepta una versión que luego cambia
     fijarVersionAvisoParaPruebas(null);
 
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    expect(quienes(await avisos('ficha_consentimiento_pendiente'))).toEqual([CODES.A4]);
+    // A2 aceptó la ficha sin resumen: completarla cambió el contenido (#36).
+    // A3 revocó: no recibe nada. A4 aceptó otra versión del aviso.
+    const filas = await avisos('ficha_consentimiento_pendiente');
+    expect(quienes(filas)).toEqual([CODES.A2, CODES.A4]);
+    const de = (c: string) => filas.find((f) => f.id_usuario === id(c))!;
+    expect(de(CODES.A2).titulo).toBe('La ficha cambió desde que la aceptaste');
+    expect(de(CODES.A4).titulo).toBe('Cambió el aviso de consentimiento de tu ficha');
   });
 
   it('aceptar o revocar deja como "superado" su propio #7 pendiente, no el de los demás', async () => {
     await equipo();
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    await darConsentimiento(id(CODES.A2));
-    await darConsentimiento(id(CODES.A3));
+    await aceptar(id(CODES.A2));
+    await aceptar(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A3));
     const filas = await avisos('ficha_consentimiento_pendiente');
     const de = (c: string) => filas.find((f) => f.id_usuario === id(c))!;
@@ -269,7 +275,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
   it('aceptar no toca el #7 de otra persona', async () => {
     await equipo();
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    await darConsentimiento(id(CODES.A2));
+    await aceptar(id(CODES.A2));
     const a3 = (await avisos('ficha_consentimiento_pendiente')).find(
       (f) => f.id_usuario === id(CODES.A3),
     )!;

@@ -485,7 +485,7 @@ const MUESTRAS: {
     tipo: 'ficha_consentimiento_pendiente',
     titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
     cuerpo:
-      'La ficha «Sistema de monitoreo de laboratorios» está lista y falta tu consentimiento (aviso versión 2026-12-v1). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.\n\nPuedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.',
+      'La ficha «Sistema de monitoreo de laboratorios» está lista y falta tu consentimiento (aviso versión 2026-12-v2). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.\n\nPuedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.',
     enlace: '#/mi-vitrina',
   },
   {

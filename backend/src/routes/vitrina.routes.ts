@@ -73,6 +73,7 @@ import {
   firmaBody,
   historicoBody,
   motivoBody,
+  consentimientoBody,
   paramsIdFicha,
   moderacionQuery,
   moderarBody,
@@ -166,7 +167,7 @@ alumno.get('/', miFichaHandler);
 alumno.put('/', validateBody(fichaBody), guardarMiFichaHandler);
 alumno.post('/enviar', enviarMiFichaHandler);
 alumno.post('/retirar', validateBody(motivoBody), retirarMiFichaHandler);
-alumno.post('/consentimiento', darConsentimientoHandler);
+alumno.post('/consentimiento', validateBody(consentimientoBody), darConsentimientoHandler);
 alumno.delete('/consentimiento', quitarConsentimientoHandler);
 
 // Montado en su propia ruta: el use() de arriba no debe alcanzar a
