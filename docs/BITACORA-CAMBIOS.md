@@ -30,7 +30,13 @@ evaluaron, qué se decidió y qué resultado se midió.
   "revocó" solo lo ve la propia persona, también en la API; aviso
   `2026-12-v2`; #7 a quien aceptó otra versión y con la llave del último
   evento de consentimiento.
-- **Resultado:** 459 pruebas de backend y 209 e2e en verde (incluye
+- **Corrección en revisión (2026-12-26):** `GET mi-ficha` leía el nombre del
+  área con `pool` dentro de `withSnapshot`: pedía una segunda conexión con la
+  primera apartada y, con 10 peticiones a la vez, el pool se bloqueaba sin
+  límite de tiempo. Ahora usa el client del snapshot, y el pool espera máximo
+  10 s por una conexión (`ESPERA_CONEXION_MS`); al vencer responde el 500
+  genérico. Se revisaron todas las transacciones del backend: era el único caso.
+- **Resultado:** 461 pruebas de backend y 209 e2e en verde (incluye
   concurrencia con dos clientes reales y el flujo completo con axe en
   escritorio y a 390 px).
 

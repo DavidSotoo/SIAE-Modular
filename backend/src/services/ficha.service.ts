@@ -520,7 +520,7 @@ async function conReintentoDeSlug<T>(fn: () => Promise<T>): Promise<T> {
 async function aFichaDeEquipo(f: FichaRow, db: pg.PoolClient): Promise<FichaDeEquipo> {
   // Secuencial: un mismo client no admite consultas en paralelo.
   const tecnologias = await tecnologiasDeFicha(f.id_ficha, db);
-  const area = await nombreDeArea(f.id_area);
+  const area = await nombreDeArea(f.id_area, db);
   return {
     id_ficha: f.id_ficha,
     slug: f.slug,

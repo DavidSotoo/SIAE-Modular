@@ -396,9 +396,9 @@ export async function existeArea(idArea: number): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
-export async function nombreDeArea(idArea: number | null): Promise<string | null> {
+export async function nombreDeArea(idArea: number | null, db: Db = pool): Promise<string | null> {
   if (idArea === null) return null;
-  const res = await pool.query<{ nombre: string }>(
+  const res = await db.query<{ nombre: string }>(
     `SELECT nombre FROM areas_interes WHERE id_area = $1`,
     [idArea],
   );
