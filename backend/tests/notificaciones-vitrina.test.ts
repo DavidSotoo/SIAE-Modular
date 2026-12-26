@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import pool, { withTransaction } from '../src/config/db.js';
-import { diaLocal } from '../src/config/notificaciones.js';
+import { MAX_CUERPO, diaLocal } from '../src/config/notificaciones.js';
 import { armarCorreo } from '../src/email/plantillas.js';
 import {
   accionCoordinacion,
   aprobarFicha,
   crearHistorico,
-  darConsentimiento,
   enviarMiFicha,
   fijarVersionAvisoParaPruebas,
   guardarMiFicha,
@@ -29,6 +28,7 @@ import type { FakeStorageProvider } from '../src/storage/fake.provider.js';
 import {
   CODES,
   PNG_1X1,
+  aceptar,
   cerrarPool,
   crearProyecto,
   fichaCompleta,
@@ -108,7 +108,7 @@ async function equipo(conMentor = true): Promise<number> {
 }
 
 async function consentimientoDeTodos(): Promise<void> {
-  for (const c of [CODES.A1, CODES.A2, CODES.A3]) await darConsentimiento(id(c));
+  for (const c of [CODES.A1, CODES.A2, CODES.A3]) await aceptar(id(c));
 }
 
 /** Ficha completa, con el consentimiento de todos y enviada a revisión. */
@@ -195,7 +195,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     expect(quienes(filas)).toEqual([CODES.A2, CODES.A3]);
     const [a] = filas;
     expect(a.enlace).toBe('#/mi-vitrina');
-    expect(a.cuerpo).toContain('aviso versión 2026-12-v1');
+    expect(a.cuerpo).toContain('aviso versión 2026-12-v2');
     expect(a.cuerpo).toContain('nombre completo, el contenido de la ficha y las fotos');
     expect(a.cuerpo).toContain('Puedes no aceptar');
     expect(a.cuerpo.endsWith('…')).toBe(false); // cabe completo en 500
@@ -232,7 +232,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     expect(llaves[1]).toContain(':d2026-12-22:');
   });
 
-  it('quien aceptó o revocó no lo recibe; quien aceptó una versión anterior, sí', async () => {
+  it('quien revocó no lo recibe; quien aceptó otro contenido u otra versión del aviso, sí (con su texto)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     horaMx('2026-12-21T10:00:00');
     await crearProyecto(
@@ -241,22 +241,28 @@ describe('#7 ficha_consentimiento_pendiente', () => {
       id(CODES.M1),
     );
     await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: null }));
-    await darConsentimiento(id(CODES.A2)); // acepta
-    await darConsentimiento(id(CODES.A3));
+    await aceptar(id(CODES.A2)); // acepta
+    await aceptar(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A3)); // revoca
     fijarVersionAvisoParaPruebas('2026-12-v0');
-    await darConsentimiento(id(CODES.A4)); // acepta una versión que luego cambia
+    await aceptar(id(CODES.A4)); // acepta una versión que luego cambia
     fijarVersionAvisoParaPruebas(null);
 
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    expect(quienes(await avisos('ficha_consentimiento_pendiente'))).toEqual([CODES.A4]);
+    // A2 aceptó la ficha sin resumen: completarla cambió el contenido (#36).
+    // A3 revocó: no recibe nada. A4 aceptó otra versión del aviso.
+    const filas = await avisos('ficha_consentimiento_pendiente');
+    expect(quienes(filas)).toEqual([CODES.A2, CODES.A4]);
+    const de = (c: string) => filas.find((f) => f.id_usuario === id(c))!;
+    expect(de(CODES.A2).titulo).toBe('La ficha cambió desde que la aceptaste');
+    expect(de(CODES.A4).titulo).toBe('Cambió el aviso de consentimiento de tu ficha');
   });
 
   it('aceptar o revocar deja como "superado" su propio #7 pendiente, no el de los demás', async () => {
     await equipo();
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    await darConsentimiento(id(CODES.A2));
-    await darConsentimiento(id(CODES.A3));
+    await aceptar(id(CODES.A2));
+    await aceptar(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A3));
     const filas = await avisos('ficha_consentimiento_pendiente');
     const de = (c: string) => filas.find((f) => f.id_usuario === id(c))!;
@@ -269,7 +275,7 @@ describe('#7 ficha_consentimiento_pendiente', () => {
   it('aceptar no toca el #7 de otra persona', async () => {
     await equipo();
     await guardarMiFicha(id(CODES.A1), await fichaCompleta());
-    await darConsentimiento(id(CODES.A2));
+    await aceptar(id(CODES.A2));
     const a3 = (await avisos('ficha_consentimiento_pendiente')).find(
       (f) => f.id_usuario === id(CODES.A3),
     )!;
@@ -746,6 +752,152 @@ describe('Plantillas de los correos de la vitrina', () => {
       for (const texto of [armado.asunto, armado.texto]) {
         expect(texto).not.toMatch(/@prueba\.invalid|99000\d{4}/);
       }
+    }
+  });
+});
+
+// ─── #36: consentimiento por contenido ─────────────────────────────────────
+
+describe('#7 con el consentimiento por contenido (#36)', () => {
+  const de = (filas: AvisoFila[], c: string) => filas.filter((f) => f.id_usuario === id(c));
+
+  it('9:00 aviso, 10:00 acepta, 11:00 otro cambio: vuelve a avisarle el mismo día', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    horaMx('2026-12-21T09:00:00');
+    await equipo();
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta());
+    expect(de(await avisos('ficha_consentimiento_pendiente'), CODES.A2)).toHaveLength(1);
+
+    horaMx('2026-12-21T10:00:00');
+    await aceptar(id(CODES.A2));
+
+    horaMx('2026-12-21T11:00:00');
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Cambio de las 11.' }));
+    let filas = de(await avisos('ficha_consentimiento_pendiente'), CODES.A2);
+    expect(filas).toHaveLength(2);
+    expect(filas[1].titulo).toBe('La ficha cambió desde que la aceptaste');
+    expect(filas[1].llave).toMatch(/:d2026-12-21:c\d+:u\d+$/);
+    // El de las 9:00 quedó superado al aceptar; el nuevo sale.
+    expect(filas[0].correo_motivo).toBe('superado');
+    expect(filas[1].correo_estado).toBe('pendiente');
+
+    // Otra edición sin que responda: no hay un tercero ese día.
+    horaMx('2026-12-21T12:00:00');
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Cambio de las 12.' }));
+    filas = de(await avisos('ficha_consentimiento_pendiente'), CODES.A2);
+    expect(filas).toHaveLength(2);
+  });
+
+  it('dos ediciones seguidas sin respuesta dan un solo aviso', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    horaMx('2026-12-21T09:00:00');
+    await equipo();
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta());
+    await aceptar(id(CODES.A2));
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ problema: 'Primera edición.' }));
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ problema: 'Segunda edición.' }));
+    const filas = await avisos('ficha_consentimiento_pendiente');
+    expect(de(filas, CODES.A3)).toHaveLength(1); // nunca respondió
+    expect(de(filas, CODES.A2)).toHaveLength(2); // 1 antes de aceptar + 1 por el cambio
+  });
+
+  it('una foto nueva del equipo lo dispara (no a quien la sube); con la ficha incompleta, no', async () => {
+    const subir = async (idFicha: number, idUsuario: number) => {
+      const firma = await emitirFirma(
+        { id_ficha: idFicha, tipo_mime: 'image/png', bytes: PNG_1X1.length },
+        idUsuario,
+        'alumno',
+      );
+      fakeStorage.recibirSubida(firma.campos, PNG_1X1);
+      return registrarFoto(
+        { public_id: firma.public_id, texto_alt: 'Prototipo' },
+        idUsuario,
+        'alumno',
+      );
+    };
+    await equipo();
+    const incompleta = await guardarMiFicha(id(CODES.A1), await fichaCompleta({ ciclo: null }));
+    await aceptar(id(CODES.A1));
+    await subir(incompleta.ficha!.id_ficha, id(CODES.A2));
+    expect(await avisos('ficha_consentimiento_pendiente')).toHaveLength(0);
+
+    const completa = await guardarMiFicha(id(CODES.A1), await fichaCompleta());
+    await consentimientoDeTodos();
+    const antes = (await avisos('ficha_consentimiento_pendiente')).length;
+    await subir(completa.ficha!.id_ficha, id(CODES.A2));
+    const nuevos = (await avisos('ficha_consentimiento_pendiente')).slice(antes);
+    expect(quienes(nuevos)).toEqual([CODES.A1, CODES.A3]);
+    for (const f of nuevos) expect(f.titulo).toBe('La ficha cambió desde que la aceptaste');
+    // Sus correos se programan después del commit de la foto.
+    expect(programados.flat()).toEqual(expect.arrayContaining(nuevos.map((f) => f.correo_id)));
+  });
+
+  it('con un nombre de 200 caracteres, los tres textos caben en 500 y nunca se corta "Puedes no aceptar"', async () => {
+    const nombre = `TEST-${'Sistema integral de monitoreo '.repeat(7)}`.slice(0, 200);
+    expect(nombre).toHaveLength(200);
+    await equipo();
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ nombre }));
+    await aceptar(id(CODES.A2));
+    fijarVersionAvisoParaPruebas('2026-12-v0');
+    await aceptar(id(CODES.A3)); // aceptó otra versión del aviso
+    fijarVersionAvisoParaPruebas(null);
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ nombre, resumen: 'Otro resumen.' }));
+
+    const filas = await avisos('ficha_consentimiento_pendiente');
+    const titulos = new Set(filas.map((f) => f.titulo));
+    expect(titulos).toEqual(
+      new Set([
+        'Tu equipo espera tu respuesta para publicar su ficha',
+        'La ficha cambió desde que la aceptaste',
+        'Cambió el aviso de consentimiento de tu ficha',
+      ]),
+    );
+    const frase =
+      'Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión.';
+    for (const f of filas) {
+      expect(f.cuerpo.length).toBeLessThanOrEqual(MAX_CUERPO);
+      expect(f.cuerpo).toContain(frase);
+      expect(f.cuerpo).toContain('2026-12-v2');
+      expect(f.cuerpo).toContain('…»'); // el nombre sí se recortó
+    }
+  });
+
+  it('enviar a revisión deja superados los #10 pendientes de esa ficha', async () => {
+    const { idFicha } = await fichaEnRevision();
+    await rechazarFicha(idFicha, mentor(), 'Agrega el repositorio.');
+    for (const f of await avisos('ficha_cambios')) expect(f.correo_estado).toBe('pendiente');
+    await enviarMiFicha(id(CODES.A1));
+    const cambios = await avisos('ficha_cambios');
+    expect(cambios.length).toBeGreaterThan(0);
+    for (const f of cambios) expect(f.correo_motivo).toBe('superado');
+    // El #8 nuevo del mentor sí sale.
+    const enRevision = await avisos('ficha_en_revision');
+    expect(enRevision[enRevision.length - 1].correo_estado).toBe('pendiente');
+  });
+
+  it('retirar la ficha (equipo o coordinación) deja superados los #7 pendientes', async () => {
+    await equipo();
+    const mia = await guardarMiFicha(id(CODES.A1), await fichaCompleta());
+    for (const f of await avisos('ficha_consentimiento_pendiente')) {
+      expect(f.correo_estado).toBe('pendiente');
+    }
+    await retirarMiFicha(id(CODES.A1));
+    for (const f of await avisos('ficha_consentimiento_pendiente')) {
+      expect(f.correo_motivo).toBe('superado');
+    }
+
+    // Retomada (vuelve a borrador) con otro resumen: #7 nuevos; los retira la coordinación.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    horaMx('2026-12-30T09:00:00');
+    await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Retomada.' }));
+    const pendientes = (await avisos('ficha_consentimiento_pendiente')).filter(
+      (f) => f.correo_estado === 'pendiente',
+    );
+    expect(pendientes.length).toBeGreaterThan(0);
+    vi.useRealTimers();
+    await accionCoordinacion(mia.ficha!.id_ficha, 'retirar', null, admin());
+    for (const f of await avisos('ficha_consentimiento_pendiente')) {
+      expect(f.correo_motivo).toBe('superado');
     }
   });
 });

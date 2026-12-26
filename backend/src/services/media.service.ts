@@ -41,8 +41,15 @@ import type { Rol } from '../models/user.model.js';
 import { obtenerStorage } from '../storage/index.js';
 import { FORMATOS_PERMITIDOS, MAX_BYTES_FOTO } from '../storage/storageProvider.js';
 import { asegurarTransicionMedia } from './vitrinaEstados.service.js';
-import { MAX_FOTOS_FICHA, MAX_POSTERS_FICHA, asegurarPuedeSubirAFicha } from './ficha.service.js';
+import {
+  MAX_FOTOS_FICHA,
+  MAX_POSTERS_FICHA,
+  asegurarPuedeSubirAFicha,
+  avisarConsentimientoSiCompleta,
+} from './ficha.service.js';
 import { avisarFotoPorModerar } from './notificacion.service.js';
+import { programarEnvio } from './correo.service.js';
+import type { FichaRow } from '../models/ficha.model.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 
 /** Fotos por evento; cuentan todas menos las rechazadas. */
@@ -257,12 +264,20 @@ export async function registrarFoto(
     // Lo que sube la coordinacion nace aprobado; lo del equipo entra como
     // pendiente a la cola de moderacion.
     const estado: EstadoMedia = rol === 'admin' ? 'aprobada' : 'pendiente';
+    // Se fija ahora y no se deriva despues del rol: si el rol de quien la subio
+    // cambia, ningun consentimiento cambia de estado (#36).
+    const subidaPorCoordinacion = rol === 'admin';
+    let correos: number[] = [];
     const media = await withTransaction(async (client) => {
       const { id_evento: idEvento, id_ficha: idFicha } = firma;
+      let fichaBloqueada: FichaRow | null = null;
       if (idFicha !== null) {
         // Bloquea la ficha y vuelve a validar permiso y limite: dos subidas
-        // simultaneas no pueden rebasar 8 fotos + 1 poster.
+        // simultaneas no pueden rebasar 8 fotos + 1 poster. El bloqueo tambien
+        // ordena la foto frente a una aceptacion simultanea (created_at se
+        // toma despues, con clock_timestamp()).
         const ficha = await asegurarPuedeSubirAFicha(idFicha, { id: idUsuario, rol }, client);
+        fichaBloqueada = ficha;
         await asegurarCupoFicha(firma.tipo, () =>
           contarMediaActivaDeFicha(idFicha, firma.tipo, client),
         );
@@ -303,9 +318,16 @@ export async function registrarFoto(
           idFicha: firma.id_ficha,
           estado,
           subidoPor: idUsuario,
+          subidaPorCoordinacion,
         },
         client,
       );
+      // #7: una foto nueva del equipo deja desactualizados los consentimientos
+      // anteriores; con la ficha completa se avisa a quien debe aceptar de nuevo
+      // (despues del INSERT, para que la foto ya cuente).
+      if (fichaBloqueada && !subidaPorCoordinacion) {
+        correos = await avisarConsentimientoSiCompleta(fichaBloqueada, idUsuario, client);
+      }
       await insertarAuditoria(
         {
           entidad: 'media',
@@ -322,6 +344,7 @@ export async function registrarFoto(
       );
       return nueva;
     });
+    programarEnvio(correos);
 
     // Ya registrada: deja de ser candidata a la limpieza de huerfanas.
     try {

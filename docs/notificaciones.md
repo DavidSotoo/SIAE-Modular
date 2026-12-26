@@ -24,28 +24,40 @@ queda aviso ni correo, y los correos se programan después del COMMIT.
 
 ## Eventos de la Fase 2 (vitrina y solicitudes canceladas)
 
-| #     | Evento (service · función)                                                                             | Recibe                                                                                                    | Canal        | Enlace                                                |
-| ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------- |
-| 7     | Se crea o edita la ficha **ya completa** y faltan consentimientos (`ficha.guardarMiFicha`)             | integrantes sin consentimiento vigente que **no** revocaron; máximo uno por ficha y persona al día        | correo + app | `#/mi-vitrina`                                        |
-| 8     | El equipo envía la ficha a revisión (`enviarMiFicha`)                                                  | el mentor asignado (si no hay, nadie y queda en el log)                                                   | correo + app | `#/revisiones-vitrina`                                |
-| 9     | Se aprueba, por el mentor o la coordinación (`aprobarFicha`)                                           | los integrantes, con el enlace público y cómo retirarla                                                   | correo + app | `/vitrina/proyectos/:slug`                            |
-| 10    | Se rechaza con motivo, por el mentor o la coordinación (`rechazarFicha`)                               | los integrantes, con el motivo (recortado a 500 con el resto del texto)                                   | correo + app | `#/mi-vitrina`                                        |
-| 11    | Un integrante revoca y la ficha en revisión o publicada vuelve a borrador (`quitarConsentimiento`)     | el resto del equipo y el mentor; dice "un integrante", nunca quién                                        | solo app     | equipo `#/mi-vitrina` · mentor `#/revisiones-vitrina` |
-| 12    | La coordinación retira la ficha (`accionCoordinacion('retirar')`)                                      | los integrantes, con el motivo solo si existe. Si la retira el equipo, no hay aviso                       | correo + app | `#/mi-vitrina`                                        |
-| 13    | Entra una foto pendiente de moderación (`media.registrarFoto`, subida por el equipo)                   | las cuentas de `ADMIN_EMAILS`; máximo uno por ficha, persona y día                                        | solo app     | `#/admin/moderacion`                                  |
-| canc. | Al aceptar una asesoría, las demás solicitudes pendientes pasan a `cancelada` (`acceptAdvisorRequest`) | cada mentor que la tenía en su bandeja (al alumno no: ya recibe el #6). Usa el tipo `asesoria_solicitada` | solo app     | `#/mentor`                                            |
+| #     | Evento (service · función)                                                                                                                      | Recibe                                                                                                                                                                                                                                    | Canal        | Enlace                                                |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------- |
+| 7     | La ficha **ya completa** cambia (se guarda, o el equipo sube una foto) y faltan consentimientos (`ficha.guardarMiFicha`, `media.registrarFoto`) | quien no ha respondido y quien aceptó otra versión (del contenido o del aviso), con su texto; **no** quien revocó ni quien hizo el cambio; máximo uno por ficha y persona al día, salvo que la persona haya respondido después del último | correo + app | `#/mi-vitrina`                                        |
+| 8     | El equipo envía la ficha a revisión (`enviarMiFicha`)                                                                                           | el mentor asignado (si no hay, nadie y queda en el log)                                                                                                                                                                                   | correo + app | `#/revisiones-vitrina`                                |
+| 9     | Se aprueba, por el mentor o la coordinación (`aprobarFicha`)                                                                                    | los integrantes, con el enlace público y cómo retirarla                                                                                                                                                                                   | correo + app | `/vitrina/proyectos/:slug`                            |
+| 10    | Se rechaza con motivo, por el mentor o la coordinación (`rechazarFicha`)                                                                        | los integrantes, con el motivo (recortado a 500 con el resto del texto)                                                                                                                                                                   | correo + app | `#/mi-vitrina`                                        |
+| 11    | Un integrante revoca y la ficha en revisión o publicada vuelve a borrador (`quitarConsentimiento`)                                              | el resto del equipo y el mentor; dice "un integrante", nunca quién. Al equipo: todo el equipo debe estar de acuerdo y quien lo retiró tiene que volver a aceptar                                                                          | solo app     | equipo `#/mi-vitrina` · mentor `#/revisiones-vitrina` |
+| 12    | La coordinación retira la ficha (`accionCoordinacion('retirar')`)                                                                               | los integrantes, con el motivo solo si existe. Si la retira el equipo, no hay aviso                                                                                                                                                       | correo + app | `#/mi-vitrina`                                        |
+| 13    | Entra una foto pendiente de moderación (`media.registrarFoto`, subida por el equipo)                                                            | las cuentas de `ADMIN_EMAILS`; máximo uno por ficha, persona y día                                                                                                                                                                        | solo app     | `#/admin/moderacion`                                  |
+| canc. | Al aceptar una asesoría, las demás solicitudes pendientes pasan a `cancelada` (`acceptAdvisorRequest`)                                          | cada mentor que la tenía en su bandeja (al alumno no: ya recibe el #6). Usa el tipo `asesoria_solicitada`                                                                                                                                 | solo app     | `#/mentor`                                            |
 
 - **Llaves:** las transiciones de la ficha usan el `id_auditoria` de
   `vitrina_auditoria` (`ficha_publicada:f12:a345:u7`), porque una ficha puede
   pasar varias veces por el mismo estado. El #7 y el #13 llevan el día en
   America/Mexico_City (`…:f12:d2026-12-22:u7`), calculado en un solo lugar:
   `diaLocal()` de `config/notificaciones.ts`.
+- **Llave del #7 (#36):** además del día lleva el id del último evento de
+  consentimiento de esa persona en la ficha (`…:f12:d2026-12-22:c45:u7`;
+  `c0` si nunca respondió). Si B recibe el #7 a las 9:00, acepta a las 10:00
+  y A edita a las 11:00, el id cambió y B vuelve a recibirlo ese día; dos
+  ediciones seguidas sin respuesta siguen dando uno solo. El patrón de
+  superados (`tipo:f12:%` + `:u7`) sigue coincidiendo.
 - **"Ficha completa"** para el #7 es la misma regla que exige el envío a
   revisión (`camposFaltantes` en `ficha.service`): resumen, problema,
   solución, área y ciclo.
-- **"No ha respondido"**: sin fila en `consentimientos`, o con una fila no
-  revocada de una versión anterior del aviso. Quien revocó (`revocado_en`
-  no nulo) ya decidió y no recibe el #7.
+- **A quién y con qué texto (#36):** "no ha respondido" (sin fila en
+  `consentimientos`) recibe "Tu equipo espera tu respuesta…". Quien aceptó
+  una versión anterior recibe "La ficha cambió desde que la aceptaste"; si lo
+  que cambió fue el aviso de consentimiento (o su huella es NULL y su versión
+  vieja), "Cambió el aviso de consentimiento de tu ficha": si hay varios
+  motivos, gana el del aviso. Los tres llevan la versión del aviso y caben en
+  500 caracteres sin cortar "Puedes no aceptar…" (se recorta el nombre de la
+  ficha). Quien revocó (`revocado_en` no nulo) ya decidió y no recibe el #7.
+  La regla de "vigente" está en [Consentimiento por contenido](#consentimiento-por-contenido-36).
 - **Fichas históricas:** no tienen equipo con cuenta ni mentor; no generan
   avisos.
 - **Tipos solo de app** (`ficha_revocada`, `foto_por_moderar`): nunca crean
@@ -62,6 +74,9 @@ y **antes** de crear los avisos nuevos (así nunca toca el recién creado):
 
 - La ficha cambia de estado (aprobar, rechazar, revocar, retirar por el equipo
   o la coordinación): los #8, #9 y #10 anteriores **de esa ficha**.
+- El equipo la envía a revisión: los #10 ("necesita cambios") anteriores de
+  esa ficha.
+- La ficha se retira (equipo o coordinación): además, los #7 de esa ficha.
 - Una persona acepta o revoca: **su propio** #7 de esa ficha.
 - Una solicitud de asesoría se cancela: el #5 de ese mentor por esa solicitud.
 
@@ -233,3 +248,50 @@ _Schedules_ → `correos-reintentos` → **Run Schedule** (manda el secreto solo
 El párrafo sobre los correos de servicio está en
 [`aviso-privacidad-correos.md`](aviso-privacidad-correos.md) (pendiente de
 aprobación de la coordinación).
+
+## Consentimiento por contenido (#36)
+
+Un consentimiento vale solo para el contenido que la persona aceptó. Es
+**vigente** si no está revocado, es de la versión actual del aviso
+(`AVISO_CONSENTIMIENTO.version`, hoy `2026-12-v2`), su huella coincide con la
+del contenido actual, y el equipo no subió después una foto que cuente. Una
+sola consulta lo decide: `integrantesConConsentimiento` en
+`models/consentimiento.model.ts`; la usan Mi vitrina, la vista del mentor, el
+envío, la aprobación y el #7.
+
+- **Huella** (`services/huellaFicha.service.ts`, `huellaDeContenido`, la única
+  función que la calcula): SHA-256 de un JSON canónico con `formato: 1` y los
+  campos guardados nombre, resumen, problema, solución, `id_area`, ciclo,
+  `demo_url`, `repo_url`, `video_url` y los ids de tecnologías sin repetir y
+  ordenados. Guardar sin cambios reales (o con las tecnologías en otro orden)
+  da la misma huella. Huella `NULL` (consentimientos anteriores a la 012 o
+  del backend anterior) nunca es vigente.
+- **Fotos:** no entran en la huella. Cuenta una foto **del equipo**
+  (`media.subida_por_coordinacion = false`, fijado al registrarla; no depende
+  del rol actual) que esté `pendiente` o `aprobada` y con
+  `created_at >= otorgado_en`. Las dos horas se toman con `clock_timestamp()`
+  después de bloquear la fila de la ficha (no `now()`, que es la hora en que
+  empezó la transacción); en un empate se invalida. Rechazar o retirar una
+  foto nunca invalida, y entonces **el consentimiento anterior vuelve a
+  contar**: lo que se publicaría es lo que la persona aceptó (caso aceptado,
+  con prueba). Restaurar una foto retirada la hace contar otra vez.
+- **Aceptar lo que se vio:** `GET /vitrina/mi-ficha` arma todo en una sola
+  foto de la base (`withSnapshot`) y devuelve `referencia_contenido`, que cubre
+  la versión del aviso, la huella y las fotos que cuentan (la misma condición
+  que la regla, definida una vez). `POST /vitrina/mi-ficha/consentimiento`
+  exige `{ referencia }` (sin ella: 400 `REFERENCIA_REQUERIDA`) y la compara
+  con la ficha **bloqueada**; si algo cambió: 409 `FICHA_CAMBIO_AL_ACEPTAR`,
+  "La ficha o el aviso de consentimiento cambió mientras lo revisabas.
+  Revísalo de nuevo antes de aceptar.", y no se guarda nada. La huella queda
+  en `consentimientos` y en el evento del historial.
+- **Todos aceptan, también quien edita.** No hay consentimientos automáticos:
+  después de guardar, Mi vitrina ofrece "Aceptar esta versión" ahí mismo. Con
+  cambios sin guardar no se puede aceptar. Se puede aceptar con la ficha en
+  revisión (sin editarla), para que el mentor pueda aprobar.
+- **Quién ve qué:** la propia persona ve "Revocaste tu consentimiento" y por
+  qué el suyo quedó desactualizado. Un compañero y el mentor ven "No ha
+  aceptado", igual que quien no ha respondido: la API no les manda
+  `revocado`, ni fecha ni motivos. El historial de la coordinación no cambia.
+- **Ficha publicada** con consentimientos de otra versión: sigue publicada y
+  no se muestra que falte nada; si vuelve a revisión se pedirá aceptar de
+  nuevo.

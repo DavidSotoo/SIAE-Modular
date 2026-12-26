@@ -419,6 +419,48 @@ avisos, correos, preferencias o solicitudes con alumno solicitante: respaldarlos
 y borrarlos a mano antes). Para solo dejar de enviar correos basta con quitar
 `EMAIL_PROVIDER` (o poner otro valor) y redesplegar.
 
+## 6 quater. Consentimiento por contenido (migración 012)
+
+El consentimiento vale solo para el contenido que la persona aceptó (#36,
+detalle en [`notificaciones.md`](notificaciones.md#consentimiento-por-contenido-36)).
+La 012 agrega `huella_contenido TEXT NULL` en `consentimientos` y
+`consentimiento_eventos`, y `media.subida_por_coordinacion BOOLEAN NOT NULL
+DEFAULT false` (en `true` para las fotos de fichas cuyo autor es admin al
+aplicarla). Convive con el backend anterior: inserta sin las columnas, la
+huella queda NULL (no vigente) y una foto sin la columna cuenta como del
+equipo. El historial sigue siendo solo de inserción (no se tocan sus
+triggers ni sus filas).
+
+**Efecto al desplegar:** el aviso sube a `2026-12-v2` y ningún consentimiento
+anterior tiene huella, así que **nadie tiene un consentimiento vigente**. Las
+fichas publicadas siguen publicadas. Las que estén **en revisión** no se
+pueden aprobar hasta que su equipo acepte de nuevo (pueden hacerlo sin
+editar); no se envía ningún aviso automático. Antes del merge, contar las
+fichas por estado (solo lectura):
+
+```sql
+SELECT estado_publicacion, count(*) AS fichas
+FROM vitrina_fichas
+WHERE NOT es_historico
+GROUP BY estado_publicacion
+ORDER BY estado_publicacion;
+```
+
+Si hay fichas `en_revision`, avisar a esos equipos (y a su mentor) que deben
+entrar a Mi vitrina y aceptar la versión actual.
+
+**Orden para producción** (además de la sección 7): migración en la branch
+`preview` de Neon y prueba en la vista previa; respaldo de producción
+(`respaldo-antes-012`); la consulta de arriba; migración en producción
+(`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/012_consentimiento_por_contenido.sql`);
+merge.
+
+**Revertir:** `database/rollbacks/012_consentimiento_por_contenido_down.sql`.
+Aborta si ya hay huellas guardadas (en `consentimientos` o en el historial):
+son la prueba de qué aceptó cada quien, y el historial es solo de inserción.
+Antes de que exista la primera aceptación con el backend nuevo, revierte sin
+perder nada (`subida_por_coordinacion` se reconstruye desde `users.rol`).
+
 ## 7. Orden obligatorio de despliegue (todo PR)
 
 **Por qué:** el merge a `main` publica **solo** en producción, backend y

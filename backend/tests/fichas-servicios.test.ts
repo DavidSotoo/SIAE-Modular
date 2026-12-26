@@ -6,7 +6,6 @@ import {
   aprobarFicha,
   asignarAgenda,
   crearHistorico,
-  darConsentimiento,
   enviarMiFicha,
   fijarVersionAvisoParaPruebas,
   guardarMiFicha,
@@ -35,6 +34,7 @@ import { FakeStorageProvider } from '../src/storage/fake.provider.js';
 import {
   CODES,
   PNG_1X1,
+  aceptar,
   cerrarPool,
   crearProyecto,
   fichaCompleta,
@@ -58,8 +58,8 @@ const mentor2 = () => ({ id: idM2, rol: 'mentor' as const });
 async function fichaEnRevision(): Promise<number> {
   await crearProyecto('TEST-Proyecto ficha', [CODES.A1, CODES.A2], idM1);
   const mia = await guardarMiFicha(ids[CODES.A1], await fichaCompleta());
-  await darConsentimiento(ids[CODES.A1]);
-  await darConsentimiento(ids[CODES.A2]);
+  await aceptar(ids[CODES.A1]);
+  await aceptar(ids[CODES.A2]);
   await enviarMiFicha(ids[CODES.A1]);
   return mia.ficha!.id_ficha;
 }
@@ -173,7 +173,7 @@ describe('Consentimiento y envío a revisión', () => {
   it('no se puede enviar sin el consentimiento de todo el equipo; responde quién falta', async () => {
     await crearProyecto('TEST-Proyecto ficha', [CODES.A1, CODES.A2, CODES.A3], idM1);
     await guardarMiFicha(ids[CODES.A1], await fichaCompleta());
-    await darConsentimiento(ids[CODES.A1]);
+    await aceptar(ids[CODES.A1]);
     const err = await enviarMiFicha(ids[CODES.A1]).catch((e: unknown) => e);
     expect(err).toMatchObject({
       statusCode: 409,
@@ -187,7 +187,7 @@ describe('Consentimiento y envío a revisión', () => {
   it('no se puede enviar una ficha incompleta', async () => {
     await crearProyecto('TEST-Proyecto ficha', [CODES.A1], idM1);
     await guardarMiFicha(ids[CODES.A1], { nombre: 'TEST-Solo nombre' });
-    await darConsentimiento(ids[CODES.A1]);
+    await aceptar(ids[CODES.A1]);
     await expect(enviarMiFicha(ids[CODES.A1])).rejects.toMatchObject({
       code: 'FICHA_INCOMPLETA',
     });
@@ -325,8 +325,8 @@ describe('Versión del aviso de consentimiento', () => {
     // Segundo equipo en revisión con la versión anterior.
     await crearProyecto('TEST-Segundo equipo', [CODES.A3, CODES.A4], idM1);
     await guardarMiFicha(ids[CODES.A3], await fichaCompleta({ nombre: 'TEST-Segunda ficha' }));
-    await darConsentimiento(ids[CODES.A3]);
-    await darConsentimiento(ids[CODES.A4]);
+    await aceptar(ids[CODES.A3]);
+    await aceptar(ids[CODES.A4]);
     const mia = await enviarMiFicha(ids[CODES.A3]);
     const enRevision = mia.ficha!.id_ficha;
 
@@ -342,15 +342,15 @@ describe('Versión del aviso de consentimiento', () => {
     await crearProyecto('TEST-Tercer equipo', [CODES.A5], idM1);
     fijarVersionAvisoParaPruebas(null);
     await guardarMiFicha(ids[CODES.A5], await fichaCompleta({ nombre: 'TEST-Tercera ficha' }));
-    await darConsentimiento(ids[CODES.A5]);
+    await aceptar(ids[CODES.A5]);
     fijarVersionAvisoParaPruebas('2027-01-v2');
     await expect(enviarMiFicha(ids[CODES.A5])).rejects.toMatchObject({
       code: 'CONSENTIMIENTO_INCOMPLETO',
     });
 
     // Al volver a aceptar la versión nueva, todo sigue.
-    await darConsentimiento(ids[CODES.A3]);
-    await darConsentimiento(ids[CODES.A4]);
+    await aceptar(ids[CODES.A3]);
+    await aceptar(ids[CODES.A4]);
     await aprobarFicha(enRevision, mentor1());
     expect(await estadoDe(enRevision)).toBe('publicada');
     const otra = await obtenerMiFicha(ids[CODES.A5]);
@@ -421,15 +421,15 @@ describe('Historial de consentimientos', () => {
   it('otorgar, revocar y otorgar dejan 3 eventos en orden y una sola fila vigente', async () => {
     const id = await fichaEnBorrador();
     const a1 = ids[CODES.A1];
-    await darConsentimiento(a1);
+    await aceptar(a1);
     await quitarConsentimiento(a1);
-    await darConsentimiento(a1);
+    await aceptar(a1);
 
     const eventos = await eventosDe(id);
     expect(eventos).toEqual([
-      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v1' },
-      { id_usuario: a1, accion: 'revocado', version_texto: '2026-12-v1' },
-      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v1' },
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v2' },
+      { id_usuario: a1, accion: 'revocado', version_texto: '2026-12-v2' },
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v2' },
     ]);
     const vigente = await pool.query<{ revocado_en: Date | null }>(
       `SELECT revocado_en FROM consentimientos WHERE id_ficha = $1 AND id_usuario = $2`,
@@ -441,18 +441,18 @@ describe('Historial de consentimientos', () => {
 
   it('el evento de revocación guarda la versión que se revocó, no la vigente', async () => {
     const id = await fichaEnBorrador();
-    await darConsentimiento(ids[CODES.A1]);
+    await aceptar(ids[CODES.A1]);
     fijarVersionAvisoParaPruebas('2027-01-v2');
     await quitarConsentimiento(ids[CODES.A1]);
     expect((await eventosDe(id)).map((e) => [e.accion, e.version_texto])).toEqual([
-      ['otorgado', '2026-12-v1'],
-      ['revocado', '2026-12-v1'],
+      ['otorgado', '2026-12-v2'],
+      ['revocado', '2026-12-v2'],
     ]);
   });
 
   it('UPDATE, DELETE y TRUNCATE directos sobre consentimiento_eventos fallan', async () => {
     const id = await fichaEnBorrador();
-    await darConsentimiento(ids[CODES.A1]);
+    await aceptar(ids[CODES.A1]);
     const mensaje = /consentimiento_eventos es solo de inserción/;
     const sentencias = [
       `UPDATE consentimiento_eventos SET accion = 'revocado' WHERE id_ficha = ${id}`,
@@ -477,7 +477,7 @@ describe('Historial de consentimientos', () => {
   it('si falla la actualización de consentimientos no queda evento huérfano', async () => {
     const id = await fichaEnBorrador();
     const a1 = ids[CODES.A1];
-    const error = await conConsentimientosQueFallanAlCommit(a1, () => darConsentimiento(a1));
+    const error = await conConsentimientosQueFallanAlCommit(a1, () => aceptar(a1));
     expect(String(error)).toMatch(/falla forzada/);
     expect(await eventosDe(id)).toEqual([]);
     const c = await pool.query(`SELECT 1 FROM consentimientos WHERE id_ficha = $1`, [id]);
@@ -514,8 +514,8 @@ describe('Historial de consentimientos', () => {
 
   it('la coordinación ve el historial con nombres, también de quien ya no es integrante', async () => {
     const id = await fichaEnBorrador();
-    await darConsentimiento(ids[CODES.A1]);
-    await darConsentimiento(ids[CODES.A2]);
+    await aceptar(ids[CODES.A1]);
+    await aceptar(ids[CODES.A2]);
     await quitarConsentimiento(ids[CODES.A2]);
     // A2 deja el equipo: su historia se queda.
     await pool.query(`DELETE FROM project_members WHERE codigo_alumno = $1`, [CODES.A2]);
@@ -538,7 +538,7 @@ describe('Historial de consentimientos', () => {
 
   it('la reversa de la 010 aborta si hay eventos en el historial', async () => {
     const id = await fichaEnBorrador();
-    await darConsentimiento(ids[CODES.A1]);
+    await aceptar(ids[CODES.A1]);
     expect(await eventosDe(id)).toHaveLength(1);
 
     // Solo se corre el bloque de comprobaciones de la reversa (el DO del
@@ -739,8 +739,8 @@ describe('Fotos de la ficha', () => {
     expect(foto).toMatchObject({ estado: 'pendiente', id_ficha: idFicha, id_evento: null });
     await moderarFoto(foto.id_media, 'aprobar', idAdmin);
 
-    await darConsentimiento(ids[CODES.A1]);
-    await darConsentimiento(ids[CODES.A2]);
+    await aceptar(ids[CODES.A1]);
+    await aceptar(ids[CODES.A2]);
     await enviarMiFicha(ids[CODES.A1]);
     const { slug } = await aprobarFicha(idFicha, mentor1());
     const pub = await obtenerFichaPublica(slug);

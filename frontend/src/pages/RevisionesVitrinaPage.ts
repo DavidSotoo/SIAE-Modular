@@ -6,6 +6,7 @@ import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonTarjetas } from '../components/Skeleton.js';
+import { insigniaConsentimiento } from '../components/EstadoConsentimiento.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFecha } from '../utils/fechas.js';
 import type { FichaEnRevision } from '../types/vitrina.js';
@@ -117,7 +118,7 @@ export class RevisionesVitrinaPage {
               .map(
                 (i) =>
                   `<li class="consentimientos__item"><span>${escapeHtml(i.nombre)}</span>
-                   <span class="badge ${i.vigente ? 'badge--aceptada' : 'badge--pendiente'}">${i.vigente ? 'Aceptó' : 'Pendiente'}</span></li>`,
+                   ${insigniaConsentimiento(i.estado)}</li>`,
               )
               .join('')}</ul>
           </dd></div>
@@ -137,7 +138,7 @@ export class RevisionesVitrinaPage {
             <span class="material-symbols-outlined" aria-hidden="true">undo</span> Pedir cambios<span class="sr-only"> a ${nombre}</span>
           </button>
         </div>
-        ${f.consentimiento_completo ? '' : '<p class="text-error">Falta el consentimiento de algún integrante: no se puede aprobar todavía.</p>'}
+        ${f.consentimiento_completo ? '' : '<p class="text-error">Falta el consentimiento vigente de algún integrante (no ha aceptado o aceptó una versión anterior): no se puede aprobar todavía. El equipo puede aceptar esta versión sin editarla.</p>'}
       </li>`;
   }
 

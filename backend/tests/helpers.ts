@@ -5,7 +5,12 @@
 import jwt from 'jsonwebtoken';
 import pool from '../src/config/db.js';
 import type { Rol } from '../src/models/user.model.js';
-import type { EntradaFicha } from '../src/services/ficha.service.js';
+import {
+  darConsentimiento,
+  obtenerMiFicha,
+  type EntradaFicha,
+  type MiFicha,
+} from '../src/services/ficha.service.js';
 import { borrarHistorialDePrueba } from './limpiezaHistorial.js';
 import { esperarSegundoPlano } from '../src/utils/segundoPlano.js';
 
@@ -284,4 +289,13 @@ export async function cerrarPool(): Promise<void> {
   // para que no usen el pool ya cerrado.
   await esperarSegundoPlano();
   await pool.end();
+}
+
+/**
+ * Acepta como lo hace la página: con la referencia del contenido que
+ * devuelve GET mi-ficha en ese momento (issue #36).
+ */
+export async function aceptar(idUsuario: number): Promise<MiFicha> {
+  const vista = await obtenerMiFicha(idUsuario);
+  return darConsentimiento(idUsuario, vista.referencia_contenido);
 }

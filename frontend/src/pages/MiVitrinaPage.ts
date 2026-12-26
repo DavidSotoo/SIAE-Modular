@@ -17,8 +17,8 @@ import { Modal } from '../components/Modal.js';
 import { showToast } from '../components/Toast.js';
 import { skeletonPerfil } from '../components/Skeleton.js';
 import { hrefDeFicha, tarjetaFicha } from '../components/TarjetaFicha.js';
+import { explicarMotivos, insigniaConsentimiento } from '../components/EstadoConsentimiento.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
-import { formatearFecha } from '../utils/fechas.js';
 import { ErrorImagen, procesarImagen, TIPOS_ACEPTADOS } from '../utils/imagen.js';
 import { CLASE_BADGE_MEDIA } from './AdminEventosPage.js';
 import {
@@ -65,7 +65,12 @@ const CODIGOS_DESFASADOS = new Set([
   'TRANSICION_INVALIDA',
   'SIN_CONSENTIMIENTO',
   'LIMITE_FOTOS',
+  'REFERENCIA_REQUERIDA',
 ]);
+
+/** Por qué no se puede aceptar con cambios sin guardar (se acepta lo guardado). */
+const AYUDA_CAMBIOS_SIN_GUARDAR =
+  'Tienes cambios sin guardar. Guarda la ficha antes de aceptar: se acepta lo que está guardado.';
 
 /** Enlaces de la ficha: el servidor solo acepta https con dominio (ficha.service). */
 const ENLACES = [
@@ -100,6 +105,10 @@ export class MiVitrinaPage {
   private areas: Area[] = [];
   private skills: Skill[] = [];
   private tecnologias: Tecnologia[] = [];
+  /** El formulario tal como se pintó (lo guardado); para saber si hay cambios sin guardar. */
+  private formularioGuardado = '';
+  /** Recién guardado: se ofrece "Aceptar esta versión" junto a Guardar. */
+  private ofrecerAceptar = false;
 
   constructor(private container: HTMLElement) {}
 
@@ -240,6 +249,7 @@ export class MiVitrinaPage {
               }
             </div>
             <p class="form-hint" id="ayuda-enviar">${this.ayudaEnviar(estado, faltan)}</p>
+            ${this.ofertaAceptar()}
           </form>
         </section>
 
@@ -251,7 +261,7 @@ export class MiVitrinaPage {
       </div>
 
       <section class="card mi-vitrina__bloque" aria-labelledby="titulo-consentimiento">
-        <h2 id="titulo-consentimiento" class="text-title">Consentimiento del equipo</h2>
+        <h2 id="titulo-consentimiento" class="text-title" tabindex="-1">Consentimiento del equipo</h2>
         ${this.consentimiento()}
       </section>
 
@@ -357,10 +367,71 @@ export class MiVitrinaPage {
       ${enlace('fi-video', 'Enlace al video', f?.video_url)}`;
   }
 
+  /**
+   * Justo después de guardar, si el propio consentimiento no cubre lo que se
+   * acaba de guardar: se ofrece aceptar ahí mismo (cada persona acepta por sí
+   * misma; guardar no acepta por nadie).
+   */
+  private ofertaAceptar(): string {
+    const d = this.datos!;
+    const yo = d.integrantes.find((i) => i.es_yo);
+    if (!this.ofrecerAceptar || !d.ficha || !yo || yo.estado === 'aceptado') return '';
+    return `
+      <div class="info-box mi-vitrina__oferta" id="oferta-aceptar" tabindex="-1">
+        <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span>
+        <div>
+          <p><strong>Guardaste los cambios.</strong> Tu consentimiento no cubre esta versión todavía.
+            Si estás de acuerdo con lo que guardaste y con el
+            <a href="#titulo-consentimiento" data-ir-aviso>aviso de consentimiento</a>, acéptala.</p>
+          <button type="button" class="btn btn--primary" data-aceptar id="btn-aceptar-guardado"
+                  aria-describedby="ayuda-aceptar-cambios">
+            <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> Aceptar esta versión
+          </button>
+        </div>
+      </div>`;
+  }
+
   private consentimiento(): string {
     const d = this.datos!;
     const yo = d.integrantes.find((i) => i.es_yo);
-    const vigente = Boolean(yo?.vigente);
+    const publicada = d.ficha?.estado_publicacion === 'publicada';
+    const botonAceptar = (texto: string) => `
+      <button type="button" class="btn btn--primary" id="btn-consentir" data-aceptar
+              aria-describedby="ayuda-aceptar-cambios">
+        <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> ${texto}
+      </button>`;
+    const botonRevocar = `
+      <button type="button" class="btn btn--ghost" id="btn-revocar">
+        <span class="material-symbols-outlined" aria-hidden="true">block</span> Revocar mi consentimiento
+      </button>`;
+
+    let explicacion = '';
+    let acciones = '';
+    if (!d.ficha) {
+      acciones = '<p class="text-muted">Guarda la ficha para poder dar tu consentimiento.</p>';
+    } else if (yo?.estado === 'aceptado') {
+      acciones = botonRevocar;
+    } else if (yo?.estado === 'desactualizado') {
+      const porque = explicarMotivos(yo.motivos, d.aviso.version);
+      if (publicada) {
+        // Publicada: no falta nada y sigue pública; solo se avisa qué pasará.
+        explicacion = `<p class="info-box" id="explicacion-consentimiento">
+            <span class="material-symbols-outlined" aria-hidden="true">info</span>
+            <span>Tu ficha sigue publicada. ${escapeHtml(porque)} Si vuelve a revisión, se te pedirá aceptar de nuevo.</span>
+          </p>`;
+        acciones = botonRevocar;
+      } else {
+        explicacion = `<p class="info-box" id="explicacion-consentimiento">
+            <span class="material-symbols-outlined" aria-hidden="true">history</span>
+            <span><strong>Tu consentimiento ya no corresponde a esta versión.</strong> ${escapeHtml(porque)}
+              Revisa la ficha y el aviso; si estás de acuerdo, acepta esta versión.</span>
+          </p>`;
+        acciones = botonAceptar('Aceptar esta versión') + botonRevocar;
+      }
+    } else {
+      acciones = botonAceptar('Acepto que se publique');
+    }
+
     return `
       <blockquote class="aviso-consentimiento">
         <p>${escapeHtml(d.aviso.texto)}</p>
@@ -371,30 +442,15 @@ export class MiVitrinaPage {
           .map(
             (i) => `
           <li class="consentimientos__item">
-            <span class="material-symbols-outlined ${i.vigente ? 'text-exito' : 'text-muted'}" aria-hidden="true">${
-              i.vigente ? 'check_circle' : 'schedule'
-            }</span>
             <span>${escapeHtml(i.nombre)}${i.es_yo ? ' (tú)' : ''}${i.es_lider ? ' · Líder' : ''}</span>
-            <span class="badge ${i.vigente ? 'badge--aceptada' : 'badge--pendiente'}">${
-              i.vigente
-                ? `Aceptó${i.otorgado_en ? ' el ' + formatearFecha(i.otorgado_en) : ''}`
-                : 'Pendiente'
-            }</span>
+            ${insigniaConsentimiento(i.estado, { esYo: i.es_yo, publicada, otorgadoEn: i.otorgado_en })}
           </li>`,
           )
           .join('')}
       </ul>
-      ${
-        d.ficha
-          ? vigente
-            ? `<button type="button" class="btn btn--ghost" id="btn-revocar">
-                 <span class="material-symbols-outlined" aria-hidden="true">block</span> Revocar mi consentimiento
-               </button>`
-            : `<button type="button" class="btn btn--primary" id="btn-consentir">
-                 <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> Acepto que se publique
-               </button>`
-          : '<p class="text-muted">Guarda la ficha para poder dar tu consentimiento.</p>'
-      }`;
+      ${explicacion}
+      <div class="mi-vitrina__acciones">${acciones}</div>
+      <p class="form-hint" id="ayuda-aceptar-cambios" hidden>${AYUDA_CAMBIOS_SIN_GUARDAR}</p>`;
   }
 
   private fotos(editable: boolean): string {
@@ -466,7 +522,11 @@ export class MiVitrinaPage {
       e.preventDefault();
       void this.guardar();
     });
-    form.addEventListener('input', () => this.pintarVistaPrevia());
+    form.addEventListener('input', () => {
+      this.pintarVistaPrevia();
+      this.actualizarAceptar();
+    });
+    form.addEventListener('change', () => this.actualizarAceptar());
     // Un campo ya marcado con error se revisa mientras se corrige: el mensaje
     // desaparece en cuanto el valor es válido.
     for (const e of ENLACES) {
@@ -500,10 +560,19 @@ export class MiVitrinaPage {
       }
     });
     this.pintarTecnologias();
+    // Lo que se acaba de pintar es lo guardado: punto de comparación.
+    this.formularioGuardado = this.firmaFormulario();
+    this.actualizarAceptar();
 
     c.querySelector('#btn-enviar')?.addEventListener('click', () => void this.enviar());
     c.querySelector('#btn-retirar')?.addEventListener('click', () => this.confirmarRetiro());
-    c.querySelector('#btn-consentir')?.addEventListener('click', () => void this.consentir());
+    c.querySelectorAll<HTMLButtonElement>('[data-aceptar]').forEach((b) =>
+      b.addEventListener('click', () => void this.consentir(b)),
+    );
+    c.querySelector('[data-ir-aviso]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      c.querySelector<HTMLElement>('#titulo-consentimiento')?.focus();
+    });
     c.querySelector('#btn-revocar')?.addEventListener('click', () => this.confirmarRevocar());
     c.querySelector('#form-foto')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -531,6 +600,7 @@ export class MiVitrinaPage {
     entrada.value = '';
     this.pintarTecnologias();
     this.pintarVistaPrevia();
+    this.actualizarAceptar();
   }
 
   private pintarTecnologias(): void {
@@ -555,6 +625,7 @@ export class MiVitrinaPage {
         );
         this.pintarTecnologias();
         this.pintarVistaPrevia();
+        this.actualizarAceptar();
         (this.container.querySelector('#fi-tecnologia') as HTMLInputElement).focus();
       }),
     );
@@ -576,6 +647,26 @@ export class MiVitrinaPage {
       video_url: val('fi-video') || null,
       tecnologias: this.tecnologias.map((t) => t.id_skill),
     };
+  }
+
+  /** El formulario como texto comparable (el orden de las tecnologías no cuenta). */
+  private firmaFormulario(): string {
+    const e = this.leerFormulario();
+    return JSON.stringify({ ...e, tecnologias: [...e.tecnologias].sort((a, b) => a - b) });
+  }
+
+  private hayCambiosSinGuardar(): boolean {
+    return Boolean(this.datos?.ficha) && this.firmaFormulario() !== this.formularioGuardado;
+  }
+
+  /** Con cambios sin guardar no se puede aceptar: primero se guarda. */
+  private actualizarAceptar(): void {
+    const sucio = this.hayCambiosSinGuardar();
+    this.container
+      .querySelectorAll<HTMLButtonElement>('[data-aceptar]')
+      .forEach((b) => (b.disabled = sucio));
+    const ayuda = this.container.querySelector<HTMLElement>('#ayuda-aceptar-cambios');
+    if (ayuda) ayuda.hidden = !sucio;
   }
 
   private pintarVistaPrevia(): void {
@@ -606,17 +697,21 @@ export class MiVitrinaPage {
     boton: HTMLButtonElement | null,
     fn: () => Promise<MiFicha>,
     exito: string,
+    opciones: { ofrecerAceptar?: boolean; manejarError?: (err: unknown) => Promise<boolean> } = {},
   ): Promise<boolean> {
     if (boton) boton.disabled = true;
     try {
       this.datos = await fn();
       this.tecnologias = this.datos.ficha?.tecnologias ?? this.tecnologias;
+      this.ofrecerAceptar = Boolean(opciones.ofrecerAceptar);
       showToast(exito, { type: 'success' });
       this.renderPagina();
-      this.container.querySelector<HTMLElement>('.ficha-estado')?.focus();
+      const oferta = this.container.querySelector<HTMLElement>('#oferta-aceptar');
+      (oferta ?? this.container.querySelector<HTMLElement>('.ficha-estado'))?.focus();
       return true;
     } catch (err) {
       if (boton) boton.disabled = false;
+      if (opciones.manejarError && (await opciones.manejarError(err))) return false;
       if (err instanceof ApiRequestError && err.code === 'ENLACE_INVALIDO') {
         // El servidor dice cuál enlace falló ("El enlace de la demo…").
         const campo = ENLACES.find((e) => err.message.includes(e.nombre));
@@ -637,15 +732,16 @@ export class MiVitrinaPage {
    * La vista quedó vieja (otra sesión cambió la ficha): se vuelve a pedir y se
    * pinta con el estado real; el foco va al cuadro de estado, que lo explica.
    */
-  private async resincronizar(): Promise<void> {
+  private async resincronizar(foco = '.ficha-estado'): Promise<void> {
     try {
       this.datos = await obtenerMiFicha();
     } catch {
       return;
     }
     this.tecnologias = this.datos.ficha?.tecnologias ?? [];
+    this.ofrecerAceptar = false;
     this.renderPagina();
-    this.container.querySelector<HTMLElement>('.ficha-estado')?.focus();
+    this.container.querySelector<HTMLElement>(foco)?.focus();
   }
 
   // ─── Errores junto al campo ──────────────────────────────────────────────
@@ -703,7 +799,9 @@ export class MiVitrinaPage {
     }
     const entrada = this.leerFormulario();
     const boton = this.container.querySelector<HTMLButtonElement>('#form-ficha [type="submit"]');
-    await this.accion(boton, () => guardarMiFicha(entrada), 'Ficha guardada.');
+    await this.accion(boton, () => guardarMiFicha(entrada), 'Ficha guardada.', {
+      ofrecerAceptar: true,
+    });
   }
 
   private async enviar(): Promise<void> {
@@ -714,12 +812,33 @@ export class MiVitrinaPage {
     );
   }
 
-  private async consentir(): Promise<void> {
-    await this.accion(
-      this.container.querySelector<HTMLButtonElement>('#btn-consentir'),
-      darConsentimiento,
-      'Diste tu consentimiento.',
-    );
+  /**
+   * Acepta lo que se está viendo: manda la referencia que vino con esta vista.
+   * Si la ficha o el aviso cambió mientras se leía (409), se recarga el
+   * contenido, se anuncia el cambio y NO se acepta solo: hay que revisarlo y
+   * volver a pulsar.
+   */
+  private async consentir(boton: HTMLButtonElement): Promise<void> {
+    const referencia = this.datos?.referencia_contenido;
+    if (!referencia || this.hayCambiosSinGuardar()) {
+      this.actualizarAceptar();
+      return;
+    }
+    await this.accion(boton, () => darConsentimiento(referencia), 'Diste tu consentimiento.', {
+      manejarError: async (err) => {
+        if (!(err instanceof ApiRequestError) || err.code !== 'FICHA_CAMBIO_AL_ACEPTAR') {
+          return false;
+        }
+        await this.resincronizar('#titulo-consentimiento');
+        // El aviso sale por el contenedor de avisos (aria-live, siempre en la
+        // página), así el lector de pantalla lo anuncia aunque se repinte todo.
+        showToast(
+          `${err.message} Ya se muestra la versión actual; tu consentimiento no se guardó.`,
+          { type: 'error' },
+        );
+        return true;
+      },
+    });
   }
 
   private confirmarRevocar(): void {
@@ -731,7 +850,7 @@ export class MiVitrinaPage {
       confirmLabel: 'Revocar',
       confirmClass: 'btn--danger',
       contentHtml: publica
-        ? '<p>La ficha <strong>dejará de ser pública de inmediato</strong> y volverá a borrador. Para publicarla otra vez, todo el equipo tendrá que aceptar y tu mentor aprobarla.</p>'
+        ? '<p>La ficha <strong>dejará de ser pública de inmediato</strong> y volverá a borrador. Para publicarla otra vez tendrás que volver a aceptar, el equipo tendrá que enviarla a revisión y tu mentor o la coordinación aprobarla.</p>'
         : '<p>Mientras no vuelvas a aceptar, tu equipo no podrá enviar la ficha a revisión.</p>',
       onConfirm: async (m) => {
         m.setLoading(true);
@@ -797,6 +916,7 @@ export class MiVitrinaPage {
         (p) => (barra.value = Math.round(p * 100)),
       );
       this.datos = await obtenerMiFicha();
+      this.ofrecerAceptar = false;
       showToast('Foto subida. La coordinación la revisará antes de publicarla.', {
         type: 'success',
       });

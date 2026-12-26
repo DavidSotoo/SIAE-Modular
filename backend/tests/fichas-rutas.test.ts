@@ -110,6 +110,17 @@ beforeAll(async () => {
   idEvento = ev.body.id_evento;
 });
 
+/** Acepta como la página: GET mi-ficha y POST con su referencia. */
+async function aceptarPorHttp(token: string) {
+  const vista = await request(app)
+    .get('/api/vitrina/mi-ficha')
+    .set(...bearer(token));
+  return request(app)
+    .post('/api/vitrina/mi-ficha/consentimiento')
+    .set(...bearer(token))
+    .send({ referencia: vista.body.referencia_contenido });
+}
+
 afterAll(async () => {
   await limpiarDatosDePrueba();
   await cerrarPool();
@@ -117,9 +128,7 @@ afterAll(async () => {
 
 describe('Flujo por HTTP', () => {
   it('enviar sin consentimiento completo responde 409 con los nombres que faltan, sin correos', async () => {
-    await request(app)
-      .post('/api/vitrina/mi-ficha/consentimiento')
-      .set(...bearer(alumno1));
+    expect((await aceptarPorHttp(alumno1)).status).toBe(200);
     const res = await request(app)
       .post('/api/vitrina/mi-ficha/enviar')
       .set(...bearer(alumno1));
@@ -132,9 +141,7 @@ describe('Flujo por HTTP', () => {
   });
 
   it('con todo el equipo, el mentor asignado aprueba', async () => {
-    const c = await request(app)
-      .post('/api/vitrina/mi-ficha/consentimiento')
-      .set(...bearer(alumno2));
+    const c = await aceptarPorHttp(alumno2);
     expect(c.status).toBe(200);
     expect(c.body.consentimiento_completo).toBe(true);
     const env = await request(app)

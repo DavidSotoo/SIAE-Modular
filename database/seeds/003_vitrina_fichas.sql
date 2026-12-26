@@ -165,13 +165,17 @@ JOIN (VALUES
 ) AS t(slug, skill) ON t.slug = sf.slug
 JOIN skills s ON s.nombre = t.skill;
 
--- Consentimiento vigente de todos los integrantes (versión actual del aviso,
+-- Consentimiento de todos los integrantes (versión actual del aviso,
 -- AVISO_CONSENTIMIENTO.version en backend/src/services/ficha.service.ts),
--- cada uno con su evento 'otorgado' en el historial, igual que en la app.
+-- cada uno con su evento 'otorgado' en el historial.
+-- Sin huella_contenido (NULL, migración 012): la huella la calcula solo el
+-- backend (huellaFicha.service.ts) y no se duplica aquí. Por eso estos
+-- consentimientos NO son vigentes: las fichas sembradas siguen publicadas,
+-- pero para volver a enviarlas o aprobarlas el equipo debe aceptar en la app.
 -- semilla_fichas está vacía si la semilla ya existía: no inserta nada.
 WITH otorgados AS (
   INSERT INTO consentimientos (id_usuario, id_ficha, version_texto)
-  SELECT u.id, f.id_ficha, '2026-12-v1'
+  SELECT u.id, f.id_ficha, '2026-12-v2'
   FROM semilla_fichas sf
   JOIN vitrina_fichas f ON f.id_ficha = sf.id_ficha AND NOT f.es_historico
   JOIN project_members pm ON pm.id_proyecto = f.id_proyecto

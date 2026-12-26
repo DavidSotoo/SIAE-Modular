@@ -42,8 +42,10 @@ leídos hasta 180 días, para atender problemas de entrega.
 - **Consentimiento de la vitrina:** el correo que pide el consentimiento dice
   qué se publicaría (nombre completo, contenido de la ficha y fotos aprobadas;
   nunca el correo ni el código de alumno), la versión del aviso de
-  consentimiento y que la persona puede no aceptar. No se le vuelve a enviar a
-  quien ya aceptó o revocó.
+  consentimiento y que la persona puede no aceptar. No se le envía a quien
+  revocó ni a quien ya aceptó la versión actual. Si el contenido de la ficha
+  cambia (o el equipo sube una foto) después de que alguien aceptó, se le pide
+  aceptar de nuevo con un texto que lo explica.
 - **Encargado:** Google (Gmail) transmite los correos.
 - **Conservación:** registro de envíos 90 días (sin dirección ni contenido);
   avisos leídos 180 días; avisos sin leer hasta que se lean o se borre la

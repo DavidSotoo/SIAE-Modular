@@ -79,7 +79,8 @@ export const retirarMiFichaHandler = manejar(async (req, res) => {
 });
 
 export const darConsentimientoHandler = manejar(async (req, res) => {
-  res.json(await darConsentimiento(req.user!.id));
+  const { referencia } = req.body as { referencia?: string };
+  res.json(await darConsentimiento(req.user!.id, referencia));
 });
 
 export const quitarConsentimientoHandler = manejar(async (req, res) => {

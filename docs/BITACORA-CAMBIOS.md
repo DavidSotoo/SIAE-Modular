@@ -8,6 +8,38 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-23 — Consentimiento por contenido (issue #36)
+
+**Rama:** `feat/consentimiento-por-contenido` (desde `main`). **Migración 012**.
+
+- **Qué se identificó:** un consentimiento seguía contando aunque la ficha
+  cambiara después: alguien podía quedar "de acuerdo" con un contenido que
+  nunca vio. Además, el aviso decía que tras revocar "todo el equipo vuelve a
+  aceptar", pero el código solo se lo pedía a quien revocó.
+- **Alternativas:** invalidar todos los consentimientos en cada guardado
+  (pierde la información de "guardé sin cambios" y castiga ediciones nulas) o
+  comparar `updated_at` (cambia aunque el contenido no). Se eligió una **huella**
+  del contenido publicable (SHA-256 de JSON canónico con versión de formato),
+  calculada solo en el backend. Las fotos van aparte, por fecha, para que
+  rechazar una foto en moderación no invalide a todo el equipo.
+- **Decisiones:** referencia de lo que se vio (aviso + huella + fotos) exigida
+  al aceptar y comparada con la ficha bloqueada (409 en español, sin guardar
+  nada); `clock_timestamp()` en `otorgado_en` y `media.created_at` (con `now()`
+  una foto cuya transacción empezó antes de una aceptación quedaba "antes");
+  `media.subida_por_coordinacion` fijada al registrar (el rol puede cambiar);
+  "revocó" solo lo ve la propia persona, también en la API; aviso
+  `2026-12-v2`; #7 a quien aceptó otra versión y con la llave del último
+  evento de consentimiento.
+- **Corrección en revisión (2026-12-26):** `GET mi-ficha` leía el nombre del
+  área con `pool` dentro de `withSnapshot`: pedía una segunda conexión con la
+  primera apartada y, con 10 peticiones a la vez, el pool se bloqueaba sin
+  límite de tiempo. Ahora usa el client del snapshot, y el pool espera máximo
+  10 s por una conexión (`ESPERA_CONEXION_MS`); al vencer responde el 500
+  genérico. Se revisaron todas las transacciones del backend: era el único caso.
+- **Resultado:** 461 pruebas de backend y 209 e2e en verde (incluye
+  concurrencia con dos clientes reales y el flujo completo con axe en
+  escritorio y a 390 px).
+
 ## 2026-12-22 — Notificaciones, Fase 2: avisos de la vitrina
 
 **Rama:** `feat/notificaciones-fase2` (desde `main`). **Sin migración**: los 13
