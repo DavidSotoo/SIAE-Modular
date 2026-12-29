@@ -328,7 +328,7 @@ for (const movil of [false, true]) {
           await expect(protocolo.getByRole('switch')).toHaveCount(6);
           await expect(vitrina.getByRole('switch')).toHaveCount(5);
           for (const nombre of [
-            'Consentimiento pendiente',
+            'Aprobación pendiente',
             'Ficha por revisar',
             'Ficha publicada',
             'Cambios a la ficha',
@@ -337,7 +337,7 @@ for (const movil of [false, true]) {
             await expect(vitrina.getByRole('switch', { name: nombre })).toBeVisible();
           }
           // Los avisos que son solo de la app no tienen interruptor.
-          await expect(seccion.getByText(/revocad|moderar/i)).toHaveCount(0);
+          await expect(seccion.getByText(/revocad|borrador|moderar/i)).toHaveCount(0);
 
           const publicada = vitrina.getByRole('switch', { name: 'Ficha publicada' });
           await publicada.click();
@@ -483,9 +483,9 @@ const MUESTRAS: {
   {
     archivo: '7-ficha-consentimiento-pendiente',
     tipo: 'ficha_consentimiento_pendiente',
-    titulo: 'Tu equipo espera tu respuesta para publicar su ficha',
+    titulo: 'Tu equipo espera tu respuesta sobre su ficha',
     cuerpo:
-      'La ficha «Sistema de monitoreo de laboratorios» está lista y falta tu consentimiento (aviso versión 2026-12-v2). Si aceptas, se publicaría en la vitrina pública del CUCEI con tu nombre completo, el contenido de la ficha y las fotos que apruebe la coordinación; nunca tu correo ni tu código de alumno.\n\nPuedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión. Si aceptas, puedes revocarlo cuando quieras.',
+      'La ficha «Sistema de monitoreo de laboratorios» está lista y falta tu respuesta. Revísala en Mi vitrina y, si estás de acuerdo, apruébala (aviso versión 2026-12-v3).\n\nSerá pública y mostrará los nombres completos de todos los integrantes, aunque alguien no la apruebe; basta con la mayoría del equipo. No se publica tu correo ni tu código de alumno. Si el contenido cambia, se aprueba otra vez.',
     enlace: '#/mi-vitrina',
   },
   {
@@ -501,7 +501,7 @@ const MUESTRAS: {
     tipo: 'ficha_publicada',
     titulo: 'Tu ficha ya está publicada en la vitrina',
     cuerpo:
-      '«Sistema de monitoreo de laboratorios» ya se ve en la vitrina pública del CUCEI.\n\nSi quieren quitarla, entren a Mi vitrina y usen «Retirar ficha». También deja de ser pública si alguien del equipo revoca su consentimiento.',
+      '«Sistema de monitoreo de laboratorios» ya se ve en la vitrina pública del CUCEI, con los nombres completos de todos los integrantes del equipo.\n\nPara cambiarla o quitarla, entren a Mi vitrina y retiren aprobaciones: cuando se pierde la mayoría, deja de ser pública y vuelve a borrador.',
     enlace: '/vitrina/proyectos/sistema-de-monitoreo-de-laboratorios',
   },
   {

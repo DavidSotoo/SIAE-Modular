@@ -52,7 +52,7 @@ async function buscarYAbrir(page: Page): Promise<void> {
   await expect(datos.getByRole('listitem').filter({ hasText: 'TypeScript' })).toBeVisible();
 }
 
-test('el alumno edita su ficha, da su consentimiento y la envía a revisión', async ({
+test('el alumno edita su ficha, la aprueba y la envía a revisión', async ({
   page,
   iniciarSesion,
   request,
@@ -119,23 +119,23 @@ test('el alumno edita su ficha, da su consentimiento y la envía a revisión', a
   await editor.getByRole('button', { name: 'Guardar' }).click();
   await expect(page.getByText('Ficha guardada.')).toBeVisible();
 
-  // Consentimiento: aviso con su versión y estado de cada integrante.
-  const consentimiento = page.getByRole('region', { name: 'Consentimiento del equipo' });
+  // Aprobación del equipo: aviso con su versión y estado de cada integrante.
+  const consentimiento = page.getByRole('region', { name: 'Aprobación del equipo' });
   await expect(consentimiento.getByText(/Versión del aviso: \d{4}-\d{2}-v\d+/)).toBeVisible();
   await expect(consentimiento.getByText('E2E-Carlos Compañero')).toBeVisible();
-  await consentimiento.getByRole('button', { name: 'Acepto que se publique' }).click();
-  await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
+  await consentimiento.getByRole('button', { name: 'Aprobar la ficha' }).click();
+  await expect(page.getByText('Aprobaste la ficha.')).toBeVisible();
 
-  // Con su consentimiento no basta: mientras falte el compañero, el botón
-  // sigue deshabilitado y la ayuda dice quién falta (sin correos).
+  // En un equipo de dos, la mayoría son los dos: mientras falte el compañero,
+  // el botón sigue deshabilitado y la ayuda dice cuántas van.
   const enviar = page.getByRole('button', { name: 'Enviar a revisión' });
   await expect(enviar).toBeDisabled();
   await expect(enviar).toHaveAccessibleDescription(
-    'Para enviarla falta el consentimiento de: E2E-Carlos Compañero.',
+    '1 de 2 aprobaciones; falta 1 para poder enviarla.',
   );
 
-  // El compañero acepta desde su sesión; al recargar, ya se puede enviar.
-  // Como la página: acepta lo que acaba de ver (referencia de GET mi-ficha, #36).
+  // El compañero aprueba desde su sesión; al recargar, ya se puede enviar.
+  // Como la página: aprueba lo que acaba de ver (referencia de GET mi-ficha, #36).
   const cabecera = { Authorization: `Bearer ${sesionDe('companeroVitrina').token}` };
   const vistaCompanero = await request.get(`${E2E.backendUrl}/api/vitrina/mi-ficha`, {
     headers: cabecera,
@@ -148,7 +148,7 @@ test('el alumno edita su ficha, da su consentimiento y la envía a revisión', a
   await page.reload();
   await esperarCarga(page);
   await expect(enviar).toBeEnabled();
-  await expect(enviar).toHaveAccessibleDescription(/Todo el equipo ya dio su consentimiento/);
+  await expect(enviar).toHaveAccessibleDescription(/2 de 2 aprobaciones; ya se puede enviar/);
 
   await enviar.click();
   await expect(page.getByText('Ficha enviada a revisión.')).toBeVisible();
@@ -226,7 +226,7 @@ test('el mentor asignado la aprueba', async ({ page, iniciarSesion }) => {
 });
 
 for (const tema of ['light', 'dark'] as const) {
-  test(`la coordinación ve el historial de consentimientos (axe, tema ${tema === 'light' ? 'claro' : 'oscuro'})`, async ({
+  test(`la coordinación ve el historial de aprobaciones (axe, tema ${tema === 'light' ? 'claro' : 'oscuro'})`, async ({
     page,
     iniciarSesion,
     auditarAccesibilidad,
@@ -235,24 +235,20 @@ for (const tema of ['light', 'dark'] as const) {
     await page.goto('/#/admin/fichas');
     await esperarCarga(page);
 
-    await page
-      .getByRole('button', { name: `Consentimientos de ${VITRINA_E2E.ficha.nombre}` })
-      .click();
-    const seccion = page.getByRole('region', { name: 'Historial de consentimientos' });
-    await expect(
-      seccion.getByRole('heading', { name: 'Historial de consentimientos' }),
-    ).toBeFocused();
+    await page.getByRole('button', { name: `Aprobaciones de ${VITRINA_E2E.ficha.nombre}` }).click();
+    const seccion = page.getByRole('region', { name: 'Historial de aprobaciones' });
+    await expect(seccion.getByRole('heading', { name: 'Historial de aprobaciones' })).toBeFocused();
 
     const tabla = seccion.getByRole('table', {
-      name: `Consentimientos de ${VITRINA_E2E.ficha.nombre}, del más antiguo al más reciente`,
+      name: `Aprobaciones de ${VITRINA_E2E.ficha.nombre}, del más antiguo al más reciente`,
     });
     await expect(tabla).toBeVisible();
-    // Los dos integrantes otorgaron en la prueba del alumno, en ese orden.
+    // Los dos integrantes aprobaron en la prueba del alumno, en ese orden.
     const filas = tabla.locator('tbody tr');
     await expect(filas).toHaveCount(2);
     await expect(filas.nth(0).getByRole('rowheader')).toHaveText('E2E-Vera Vitrina');
     await expect(filas.nth(1).getByRole('rowheader')).toHaveText('E2E-Carlos Compañero');
-    await expect(filas.nth(0)).toContainText('Otorgó');
+    await expect(filas.nth(0)).toContainText('Aprobó');
     await expect(seccion).not.toContainText('@');
 
     await auditarAccesibilidad();
@@ -263,7 +259,7 @@ test('un visitante la encuentra en el buscador y la abre (escritorio)', async ({
   await buscarYAbrir(page);
 });
 
-test('el histórico sin consentimiento se publica sin nombres', async ({ page }) => {
+test('el histórico sin permiso para mostrar nombres se publica sin ellos', async ({ page }) => {
   await page.goto(`/vitrina/proyectos/${VITRINA_E2E.historico.slug}`);
   await expect(
     page.getByRole('heading', { level: 1, name: VITRINA_E2E.historico.nombre }),
