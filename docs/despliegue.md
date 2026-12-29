@@ -197,8 +197,8 @@ ejemplo para local.
    No hace falta crear un _upload preset_: las subidas van firmadas por el
    backend.
 3. En el proyecto **backend** de Vercel (_Settings → Environment Variables_),
-   en los entornos _Production_ **y** _Preview_ (con `RETIRO_IP_SALT` y
-   `DATABASE_URL` distintos en Preview, ver la sección 8):
+   en los entornos _Production_ **y** _Preview_ (con una
+   `DATABASE_URL` distinta en Preview, ver la sección 8):
 
 | Variable                | Valor                                  |
 | ----------------------- | -------------------------------------- |
@@ -206,35 +206,13 @@ ejemplo para local.
 | `CLOUDINARY_CLOUD_NAME` | el _Cloud name_                        |
 | `CLOUDINARY_API_KEY`    | la _API Key_                           |
 | `CLOUDINARY_API_SECRET` | el _API Secret_ (nunca en el frontend) |
-| `RETIRO_IP_SALT`        | sal secreta: `openssl rand -hex 32`    |
 
 El frontend **no** necesita variables nuevas: la CSP de `vite.config.ts` ya
 permite `res.cloudinary.com` (imágenes) y `api.cloudinary.com` (subida).
 
 Con `NODE_ENV=production`, el backend se niega a arrancar si
-`STORAGE_PROVIDER` no es `cloudinary`, si falta alguna de las tres
-credenciales o si falta `RETIRO_IP_SALT` (mínimo 16 caracteres), y el error
-dice exactamente qué falta (se ve en los _logs_ de la función en Vercel).
-
-`RETIRO_IP_SALT` es la llave del HMAC-SHA-256 con el que se guarda la IP de
-quien pide retirar una foto. La IP en claro nunca se guarda; el hash solo sirve
-para contar solicitudes y se borra a las 24 h. No la cambies sin motivo: al
-cambiarla, los conteos en curso empiezan de cero.
-
-### Límites de las solicitudes de retiro
-
-Pedir el retiro de una foto es público y, normalmente, la oculta al instante.
-Para que nadie vacíe una galería con un script:
-
-- **Por IP:** máximo 5 solicitudes cada 15 minutos (la sexta responde 429).
-- **Freno por evento:** si un evento ya recibió 5 solicitudes en la última hora
-  (entre todas las IPs), las siguientes **no** ocultan la foto: quedan en
-  _Moderación → Retiro solicitado_ y la foto sigue visible hasta que la
-  coordinación la retire o la mantenga.
-
-Los conteos viven en Postgres (`retiro_solicitudes`), no en memoria: en Vercel
-cada instancia sin servidor tendría su propio contador y el límite no se
-cumpliría.
+`STORAGE_PROVIDER` no es `cloudinary` o si falta alguna de las tres
+credenciales, y el error dice exactamente qué falta (se ve en los _logs_ de la función en Vercel).
 
 **4) Desplegar el backend** (redeploy del proyecto `backend`) y comprobar:
 
@@ -273,7 +251,8 @@ Si alguien sube una foto a Cloudinary y nunca la registra (cerró la pestaña, s
 cayó la red), el archivo se queda allá con la etiqueta `vitrina-pendiente`. La
 limpieza borra el archivo y la firma de: (a) firmas vencidas (15 min) que nunca
 se usaron, y (b) firmas usadas hace más de 1 hora sin foto registrada. De paso
-borra las solicitudes de retiro de más de 24 horas (con su hash de IP). Se corre
+borra las solicitudes de retiro públicas que quedaran de la versión anterior,
+con su hash de IP (ver la sección 6 quinquies). Se corre
 a mano cuando haga falta (p. ej. una vez por semana):
 
 ```bash
@@ -315,7 +294,7 @@ ficha, acción, versión del aviso y fecha (sin IP, user agent ni correo). Las F
 son `ON DELETE RESTRICT`: no se puede borrar un usuario ni una ficha con
 historial. Solo la coordinación lo consulta, en
 `GET /api/admin/fichas/:id/consentimientos` y en _Fichas de la vitrina →
-Consentimientos_.
+Aprobaciones_.
 
 **1) Verificar `unaccent` en la branch de Neon** (antes de migrar):
 
@@ -461,6 +440,66 @@ son la prueba de qué aceptó cada quien, y el historial es solo de inserción.
 Antes de que exista la primera aceptación con el backend nuevo, revierte sin
 perder nada (`subida_por_coordinacion` se reconstruye desde `users.rol`).
 
+## 6 quinquies. Aprobación por mayoría y fin del retiro público (sin migración)
+
+La ficha se publica con la mayoría del equipo (detalle en
+[`notificaciones.md`](notificaciones.md#aprobación-del-equipo-por-mayoría)) y
+los visitantes ya no piden el retiro de una foto desde la página: acuden a la
+coordinación. **No trae migración ni variables nuevas.**
+
+**1) Antes del merge: retiros de fotos sin decidir** (solo lectura):
+
+```sql
+SELECT m.id_media,
+       CASE WHEN m.estado = 'aprobada' THEN 'visible, solicitud sin decidir'
+            ELSE 'oculta, falta restaurar o rechazar' END AS situacion,
+       e.titulo AS evento, m.retiro_solicitado_en, r.fecha AS pedida_en
+FROM media m
+LEFT JOIN eventos e ON e.id_evento = m.id_evento
+LEFT JOIN LATERAL (
+  SELECT a.comentario, a.fecha FROM vitrina_auditoria a
+  WHERE a.entidad = 'media' AND a.id_entidad = m.id_media
+    AND a.estado_nuevo IN ('retirada', 'retiro_solicitado')
+  ORDER BY a.fecha DESC, a.id_auditoria DESC LIMIT 1
+) r ON true
+WHERE (m.estado = 'aprobada' AND m.retiro_solicitado_en IS NOT NULL)
+   OR (m.estado = 'retirada' AND r.comentario LIKE 'Solicitud de retiro%')
+ORDER BY 2, 1;
+```
+
+- _visible, solicitud sin decidir_: **decidirlas antes del merge** en
+  _Moderación → Retiro solicitado_; esa pestaña desaparece.
+- _oculta, falta restaurar o rechazar_: no urge. Siguen en _Retiradas_, con sus
+  botones de siempre.
+
+Repetir la consulta **después** del despliegue, por si entró una solicitud
+entre medio. Una foto visible de esa lista se busca en _Aprobadas_ y se retira
+ahí.
+
+**2) Efecto del aviso `2026-12-v3`:** ninguna aprobación anterior cuenta. Las
+fichas publicadas siguen publicadas, pero el primer retiro de una aprobación o
+el primer integrante nuevo las devuelve a borrador. Las que estén **en
+revisión** no se pueden publicar hasta que la mayoría apruebe la v3; no sale
+ningún aviso automático. Contarlas con la consulta de la sección 6 quater y
+avisar a esos equipos y a su mentor.
+
+**3) Visto bueno de la coordinación al aviso v3:** no bloquea el merge, pero sí
+la **primera ficha real**.
+
+**4) `RETIRO_IP_SALT`:** el backend ya no la usa. Borrarla de Vercel
+(Production y Preview) solo cuando ya no se piense revertir: **la versión
+anterior no arranca sin ella**.
+
+**5) Más de 24 h después del despliegue:** correr `npm run limpiar:huerfanas`
+una vez para borrar los últimos hashes de IP de `retiro_solicitudes`.
+
+**Revertir:** _Instant Rollback_ en Vercel de backend y frontend; la base no
+cambia. La versión anterior exige a todo el equipo con el aviso v2, así que las
+aprobaciones dadas con la v3 no le cuentan.
+
+**Tablas que quedan sin uso** (no se borran en este cambio):
+`retiro_solicitudes` y `media.retiro_solicitado_en`.
+
 ## 7. Orden obligatorio de despliegue (todo PR)
 
 **Por qué:** el merge a `main` publica **solo** en producción, backend y
@@ -579,7 +618,6 @@ pendiente corre contra un esquema que no es el suyo.
 | Variable                                                               | En Preview                             |
 | ---------------------------------------------------------------------- | -------------------------------------- |
 | `DATABASE_URL`                                                         | **distinta**: la branch `preview`      |
-| `RETIRO_IP_SALT`                                                       | **distinta**: `openssl rand -hex 32`   |
 | `STORAGE_PROVIDER`                                                     | `cloudinary`                           |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | las mismas que en Production           |
 | `JWT_SECRET`, `CORS_ORIGINS`, `NODE_ENV`, `ADMIN_EMAILS`               | como hoy                               |
@@ -588,16 +626,10 @@ pendiente corre contra un esquema que no es el suyo.
 
 **Por qué:** las vistas previas corren con `NODE_ENV=production`, igual que
 producción, así que el backend aplica las mismas validaciones al arrancar:
-sin `RETIRO_IP_SALT` (mínimo 16 caracteres), con `STORAGE_PROVIDER` distinto
-de `cloudinary` o sin alguna de las tres credenciales de Cloudinary, **la
+con `STORAGE_PROVIDER` distinto de `cloudinary` o sin alguna de las tres credenciales de Cloudinary, **la
 función no arranca** y la vista previa del PR queda caída (todas las rutas
 responden 500). Es justo lo que pasó en producción con el PR #27; en Preview
 se ve antes del merge, que es para lo que sirve.
-
-`RETIRO_IP_SALT` va con **otro valor** en Preview: el código de una vista
-previa todavía no está revisado, y si llegara a exponer su sal no debe servir
-para calcular los hashes de IP de producción. Además, al tener bases
-distintas, compartir la sal no aporta nada.
 
 Cloudinary puede ser la misma cuenta: los nombres de archivo llevan un UUID y
 no chocan. Las fotos que se suban desde una vista previa quedan registradas en
@@ -654,8 +686,8 @@ función **qué** falta (nunca el token).
 **Efectos que hay que saber:**
 
 - El backend del Preview ve todas las peticiones desde la IP de la función, no
-  la del navegador. El límite por IP (`limitadorGeneral`) y el hash de IP de
-  los retiros se comparten entre todos los que prueban ese Preview. En
+  la del navegador. El límite por IP (`limitadorGeneral`) se comparte entre
+  todos los que prueban ese Preview. En
   producción no cambia nada.
 - Las fotos siguen subiendo directo del navegador a Cloudinary con la firma
   que da el backend: no pasan por la función.
