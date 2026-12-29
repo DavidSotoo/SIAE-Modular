@@ -1,19 +1,25 @@
-// Fichas de proyecto (vitrina, Fase 2): edición por el equipo,
-// consentimiento de cada integrante, revisión del mentor y coordinación.
+// Fichas de proyecto (vitrina, Fase 2): edición por el equipo, aprobación de
+// la mayoría de sus integrantes, revisión del mentor y coordinación.
+// (En la base y en el código la aprobación del equipo se llama consentimiento.)
 //
 // Reglas:
 //   - Una ficha no histórica solo existe para un proyecto 'registrado'. El
 //     folio que se muestra es el que emitió la coordinación; aquí nunca se genera.
 //   - El equipo edita solo en borrador o rechazada.
-//   - Enviar a revisión y aprobar exigen el consentimiento vigente de todos
-//     los integrantes actuales: versión actual del aviso, misma huella del
-//     contenido y sin fotos nuevas del equipo después de aceptar (#36; la
-//     regla vive en consentimiento.model y huellaFicha.service).
-//   - Aceptar exige la referencia de lo que la persona vio (GET mi-ficha). Si
+//   - Enviar a revisión y aprobar exigen la mayoría de los integrantes
+//     actuales (aprobacionEquipo.service) con su aprobación vigente: versión
+//     actual del aviso, misma huella del contenido y sin fotos nuevas del
+//     equipo después de aprobar (#36; consentimiento.model y huellaFicha.service).
+//   - Aprobar (el equipo) exige la referencia de lo que la persona vio (GET mi-ficha). Si
 //     la ficha o el aviso cambió mientras lo leía: 409 y no se guarda nada.
-//   - Aprueba el mentor asignado (projects.id_mentor) o la coordinación.
-//   - Revocar con la ficha en revisión o publicada la regresa a borrador en la
-//     misma transacción, con la fila de la ficha bloqueada.
+//   - Publica el mentor asignado (projects.id_mentor) o la coordinación.
+//   - En revisión o publicada, si se pierde la mayoría (alguien retira su
+//     aprobación o entra un integrante) vuelve a borrador en la misma
+//     transacción, con la fila de la ficha bloqueada. El equipo no la retira de
+//     otra forma; la coordinación sí puede (accionCoordinacion).
+//   - Orden de bloqueo en todos los flujos: proyecto → ficha → usuarios. Los de
+//     este archivo empiezan en la ficha; el único que bloquea el proyecto y los
+//     usuarios es aceptar a un integrante (teamRequest.service).
 // Toda transición queda en vitrina_auditoria (entidad 'ficha').
 //   - Los avisos (notificacion.service) van en la misma transacción que el
 //     cambio; sus correos se programan después del COMMIT.
@@ -59,6 +65,7 @@ import {
   type IntegranteConsentimientoRow,
   type MotivoDesactualizado,
 } from '../models/consentimiento.model.js';
+import { resumirAprobacion, type ResumenAprobacion } from './aprobacionEquipo.service.js';
 import { huellaActual, huellaDeContenido, referenciaActual } from './huellaFicha.service.js';
 import {
   agendaAdminDeEvento,
@@ -83,9 +90,9 @@ import {
   avisarFichaEnRevision,
   avisarFichaPublicada,
   avisarFichaRetirada,
-  avisarFichaRevocada,
+  avisarFichaSinMayoria,
   omitirConsentimientoPendienteSuperado,
-  omitirCorreosDeFichaRetirada,
+  type CausaSinMayoria,
   type FichaParaAviso,
 } from './notificacion.service.js';
 import { programarEnvio } from './correo.service.js';
@@ -108,24 +115,26 @@ const MAX_URL = 500;
 const ESTADOS_EDITABLES: readonly EstadoFicha[] = ['borrador', 'rechazada'];
 
 /**
- * Aviso de consentimiento. Si el texto cambia, sube la versión: los
- * consentimientos de versiones anteriores dejan de contar para enviar o
- * aprobar (las fichas ya publicadas siguen publicadas).
- * v2 (#36): todo el equipo debe estar de acuerdo, y si el contenido cambia se
- * pide aceptar de nuevo. Tras una revocación solo se le pide aceptar otra vez
- * a quien revocó (los demás siguen vigentes si el contenido no cambió).
+ * Aviso que se muestra antes de aprobar. Si el texto cambia, sube la versión:
+ * las aprobaciones de versiones anteriores dejan de contar para enviar o
+ * publicar (las fichas ya publicadas siguen publicadas).
+ * v3: basta la mayoría del equipo y aparecen los nombres de todos, aunque
+ * alguien no apruebe.
  */
 export const AVISO_CONSENTIMIENTO = {
-  version: '2026-12-v2',
+  version: '2026-12-v3',
   texto:
-    'Acepto que la ficha de mi proyecto modular se publique en la vitrina pública del CUCEI ' +
-    'con mi nombre completo, el contenido de la ficha tal como lo revisé y las fotos ' +
-    'aprobadas por la coordinación. No se publica mi correo ni mi código de alumno. Para ' +
-    'enviarla a revisión y publicarla, todo el equipo debe estar de acuerdo. Si el contenido ' +
-    'de la ficha cambia o el equipo sube una foto nueva, se me pedirá aceptar de nuevo. ' +
-    'Puedo revocar este consentimiento cuando quiera: la ficha deja de ser pública de ' +
-    'inmediato y vuelve a borrador; para publicarla otra vez tendré que volver a aceptar, el ' +
-    'equipo tendrá que enviarla a revisión y el mentor o la coordinación aprobarla.',
+    'La ficha de tu proyecto modular será pública en la vitrina del CUCEI: cualquier persona ' +
+    'podrá verla sin iniciar sesión. Aparecerán los nombres completos de todos los integrantes ' +
+    'del equipo, aunque alguien no la apruebe, junto con el contenido de la ficha, el nombre ' +
+    'del mentor y las fotos aprobadas por la coordinación. No se publica tu correo ni tu ' +
+    'código de alumno. Para enviarla a revisión y publicarla basta con que la apruebe la ' +
+    'mayoría del equipo (más de la mitad de los integrantes); después la aprueba el mentor o ' +
+    'la coordinación. Al aprobar confirmas que revisaste el contenido guardado. Si el ' +
+    'contenido cambia o el equipo sube una foto nueva, se aprueba otra vez. Puedes retirar tu ' +
+    'aprobación cuando quieras: la ficha sigue igual mientras quede la mayoría; si se pierde, ' +
+    'deja de ser pública de inmediato y vuelve a borrador. Para pedir que se quite una foto, o ' +
+    'si tienes dudas sobre tu nombre, acude a la coordinación de proyectos modulares.',
 } as const;
 
 let versionAvisoVigente: string = AVISO_CONSENTIMIENTO.version;
@@ -174,9 +183,9 @@ export interface EntradaAgenda {
 }
 
 /**
- * Estado del consentimiento que ve OTRA persona (compañero o mentor):
- * "revocó" nunca sale de la API para otros; se ve como "pendiente" (no ha
- * aceptado), sin fecha ni motivo que permita deducirlo.
+ * Estado de la aprobación que ve OTRA persona (compañero o mentor): que
+ * alguien la retiró nunca sale de la API para otros; se ve como "pendiente"
+ * (no ha aprobado), sin fecha ni motivo que permita deducirlo.
  */
 export type EstadoConsentimientoVisible = Exclude<EstadoConsentimiento, 'revocado'>;
 
@@ -232,7 +241,12 @@ export interface MiFicha {
   };
   ficha: FichaDeEquipo | null;
   integrantes: IntegranteVisible[];
-  consentimiento_completo: boolean;
+  /** Avance hacia la mayoría (aprobacionEquipo.service). */
+  aprobacion: ResumenAprobacion;
+  /** true si retirar la aprobación propia ahora regresaría la ficha a borrador. */
+  retirar_regresa_a_borrador: boolean;
+  /** Lo que falta llenar para poder enviarla; vacío si está completa o sin ficha. */
+  campos_faltantes: string[];
   aviso: { version: string; texto: string };
   /**
    * Referencia de lo que esta respuesta muestra (versión del aviso, contenido
@@ -260,7 +274,7 @@ export interface FichaEnRevision {
   mentor: string | null;
   enviada_en: string;
   integrantes: IntegranteRevision[];
-  consentimiento_completo: boolean;
+  aprobacion: ResumenAprobacion;
   tecnologias: string[];
   fotos_pendientes: number;
 }
@@ -369,7 +383,7 @@ type CamposMinimos = Pick<FichaRow, 'resumen' | 'problema' | 'solucion' | 'id_ar
 
 /**
  * Lo mínimo para que una ficha se pueda revisar y publicar. Es la única
- * lista: la usan el envío a revisión y el aviso de consentimiento (#7).
+ * lista: la usan el envío a revisión, Mi vitrina y el aviso #7.
  */
 function camposFaltantes(f: CamposMinimos): string[] {
   const faltan: string[] = [];
@@ -437,33 +451,81 @@ async function transicionar(
   );
 }
 
-/**
- * Exige el consentimiento vigente (regla #36) de todos los integrantes
- * actuales. Si falta alguno responde con sus nombres (sin correos ni ids, y
- * sin decir si no respondió, revocó o aceptó una versión anterior).
- * Se llama con la fila de la ficha bloqueada.
- */
-async function asegurarConsentimientoCompleto(
+/** Integrantes actuales con su aprobación frente a la ficha guardada. */
+async function equipoConAprobacion(
   idProyecto: number,
   ficha: FichaRow,
   client: pg.PoolClient,
-): Promise<void> {
-  const integrantes = await integrantesConConsentimiento(
+): Promise<IntegranteConsentimientoRow[]> {
+  return integrantesConConsentimiento(
     idProyecto,
     ficha.id_ficha,
     versionAviso(),
     await huellaActual(ficha, client),
     client,
   );
-  const faltan = integrantes.filter((i) => !i.vigente).map((i) => i.nombre);
-  if (integrantes.length === 0 || faltan.length > 0) {
+}
+
+/**
+ * Exige que la mayoría del equipo tenga su aprobación vigente (regla #36).
+ * Responde cuántas van y cuántas se necesitan, sin nombres: nadie en
+ * particular es indispensable. Se llama con la fila de la ficha bloqueada.
+ */
+async function asegurarMayoria(
+  idProyecto: number,
+  ficha: FichaRow,
+  client: pg.PoolClient,
+): Promise<void> {
+  const aprobacion = resumirAprobacion(await equipoConAprobacion(idProyecto, ficha, client));
+  if (!aprobacion.suficiente) {
     throw new AppError(
-      `Falta el consentimiento de: ${faltan.join(', ')}`,
+      `Faltan aprobaciones del equipo: van ${aprobacion.aprobadas} de ${aprobacion.integrantes} y se necesitan ${aprobacion.necesarias}.`,
       409,
       'CONSENTIMIENTO_INCOMPLETO',
-      { faltan },
+      { aprobacion },
     );
   }
+}
+
+const COMENTARIO_SIN_MAYORIA: Record<CausaSinMayoria, string> = {
+  retiro:
+    'Un integrante retiró su aprobación y el equipo perdió la mayoría: la ficha vuelve a borrador',
+  equipo:
+    'Cambió el número de integrantes y el equipo perdió la mayoría: la ficha vuelve a borrador',
+};
+
+/**
+ * En revisión o publicada y sin mayoría vigente: vuelve a borrador en la misma
+ * transacción, con el #11. Con mayoría (o en otro estado) no hace nada ni
+ * avisa. Se llama con la fila de la ficha bloqueada y después del cambio que
+ * pudo quitar la mayoría. Devuelve true si la regresó.
+ */
+async function regresarSiNoHayMayoria(
+  ficha: FichaRow,
+  e: { causa: CausaSinMayoria; actor: number; sinAvisarA: number },
+  client: pg.PoolClient,
+): Promise<boolean> {
+  const anterior = ficha.estado_publicacion;
+  if (ficha.id_proyecto === null) return false;
+  if (anterior !== 'en_revision' && anterior !== 'publicada') return false;
+  const aprobacion = resumirAprobacion(await equipoConAprobacion(ficha.id_proyecto, ficha, client));
+  if (aprobacion.suficiente) return false;
+  const idAuditoria = await transicionar(
+    ficha,
+    { estado: 'borrador', aprobadaPor: null },
+    e.actor,
+    COMENTARIO_SIN_MAYORIA[e.causa],
+    client,
+  );
+  await avisarFichaSinMayoria(client, {
+    ficha: paraAviso(ficha),
+    id_auditoria: idAuditoria,
+    actor: e.sinAvisarA,
+    estadoAnterior: anterior,
+    causa: e.causa,
+    aprobacion,
+  });
+  return true;
 }
 
 async function proyectoDelAlumno(
@@ -547,8 +609,8 @@ function paraAviso(f: FichaRow): FichaParaAviso {
 }
 
 /**
- * Lo que ve otra persona del consentimiento de un integrante. "Revocó" se
- * muestra como "no ha aceptado", igual que quien no ha respondido: ni la
+ * Lo que ve otra persona de la aprobación de un integrante. "La retiró" se
+ * muestra como "no ha aprobado", igual que quien no ha respondido: ni la
  * fecha ni el motivo permiten distinguirlos.
  */
 function estadoParaOtros(i: IntegranteConsentimientoRow): EstadoConsentimientoVisible {
@@ -614,6 +676,10 @@ async function armarMiFicha(idUsuario: number, client: pg.PoolClient): Promise<M
     huella,
     client,
   );
+  // ¿Seguiría la mayoría sin mi aprobación? Con la misma función de siempre.
+  const sinMi = integrantes.map((i) => ({ vigente: i.vigente && i.id_usuario !== idUsuario }));
+  const enJuego =
+    ficha?.estado_publicacion === 'en_revision' || ficha?.estado_publicacion === 'publicada';
   const fichaDeEquipo = ficha ? await aFichaDeEquipo(ficha, client) : null;
   const fotos = ficha ? await listarMediaDeFicha(ficha.id_ficha, client) : [];
   const referencia =
@@ -629,7 +695,9 @@ async function armarMiFicha(idUsuario: number, client: pg.PoolClient): Promise<M
     },
     ficha: fichaDeEquipo,
     integrantes: integrantes.map((i) => aIntegranteVisible(i, idUsuario)),
-    consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
+    aprobacion: resumirAprobacion(integrantes),
+    retirar_regresa_a_borrador: enJuego && !resumirAprobacion(sinMi).suficiente,
+    campos_faltantes: ficha ? camposFaltantes(ficha) : [],
     aviso: { version, texto: AVISO_CONSENTIMIENTO.texto },
     referencia_contenido: referencia,
     fotos,
@@ -689,7 +757,7 @@ export async function guardarMiFicha(idUsuario: number, entrada: EntradaFicha): 
   return obtenerMiFicha(idUsuario);
 }
 
-/** borrador | rechazada -> en_revision, con la ficha completa y todo el equipo de acuerdo. */
+/** borrador | rechazada -> en_revision, con la ficha completa y la mayoría del equipo. */
 export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
   const correos = await withTransaction(async (client) => {
     const proyecto = await proyectoDelAlumno(idUsuario, client);
@@ -698,7 +766,7 @@ export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
     if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
     asegurarTransicionFicha(ficha.estado_publicacion, 'en_revision');
     asegurarFichaCompleta(ficha);
-    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha, client);
+    await asegurarMayoria(proyecto.id_proyecto, ficha, client);
     const idAuditoria = await transicionar(
       ficha,
       { estado: 'en_revision', motivoRechazo: null },
@@ -716,34 +784,8 @@ export async function enviarMiFicha(idUsuario: number): Promise<MiFicha> {
   return obtenerMiFicha(idUsuario);
 }
 
-/** El equipo quita su ficha del sitio público (o la retira antes de publicarla). */
-export async function retirarMiFicha(idUsuario: number, motivo?: string | null): Promise<MiFicha> {
-  const comentario = textoAcotado(
-    motivo,
-    MAX_MOTIVO,
-    `El motivo no puede pasar de ${MAX_MOTIVO} caracteres`,
-    'MOTIVO_INVALIDO',
-  );
-  await withTransaction(async (client) => {
-    const proyecto = await proyectoDelAlumno(idUsuario, client);
-    const ficha = await bloquearFichaDeProyecto(proyecto.id_proyecto, client);
-    if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
-    await transicionar(
-      ficha,
-      { estado: 'retirada' },
-      idUsuario,
-      comentario ? `Retirada por el equipo: ${comentario}` : 'Retirada por el equipo',
-      client,
-    );
-    // Sin aviso (lo decidió el propio equipo), pero los correos #7-#10
-    // pendientes de esta ficha ya no corresponden.
-    await omitirCorreosDeFichaRetirada(client, ficha.id_ficha);
-  });
-  return obtenerMiFicha(idUsuario);
-}
-
 export const MENSAJE_FICHA_CAMBIO =
-  'La ficha o el aviso de consentimiento cambió mientras lo revisabas. Revísalo de nuevo antes de aceptar.';
+  'La ficha o el aviso cambió mientras lo revisabas. Revísalo de nuevo antes de aprobar.';
 
 /**
  * Otorga (o renueva) el consentimiento propio sobre lo que la persona vio.
@@ -761,7 +803,7 @@ export async function darConsentimiento(
 ): Promise<MiFicha> {
   if (!referencia) {
     throw badRequest(
-      'Recarga la página para revisar la versión actual de la ficha antes de aceptar.',
+      'Recarga la página para revisar la versión actual de la ficha antes de aprobar.',
       'REFERENCIA_REQUERIDA',
     );
   }
@@ -791,11 +833,12 @@ export async function darConsentimiento(
 }
 
 /**
- * Revoca el consentimiento propio. Si la ficha estaba en revisión o
- * publicada, vuelve a borrador en la misma transacción y deja de ser pública:
- * el evento del historial, la fila vigente y la auditoría van juntos.
- * La fila de la ficha se bloquea ANTES de tocar el consentimiento: una
- * aprobación simultánea espera y, al leer de nuevo, ve la revocación.
+ * Retira la aprobación propia. Si queda la mayoría, la ficha sigue igual y no
+ * hay aviso; si se pierde con la ficha en revisión o publicada, vuelve a
+ * borrador en la misma transacción: el evento del historial, la fila vigente y
+ * la auditoría van juntos.
+ * La fila de la ficha se bloquea ANTES de tocar la aprobación: otro retiro o
+ * una aprobación del mentor simultáneos esperan y, al leer de nuevo, ven este.
  */
 export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> {
   await withTransaction(async (client) => {
@@ -804,9 +847,9 @@ export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> 
     if (!ficha) throw notFound('Tu equipo todavía no tiene ficha', 'SIN_FICHA');
     const revocado = await revocarConsentimiento(idUsuario, ficha.id_ficha, client);
     if (revocado === null) {
-      throw conflict('No tenías un consentimiento activo para esta ficha', 'SIN_CONSENTIMIENTO');
+      throw conflict('No tenías una aprobación activa para esta ficha', 'SIN_CONSENTIMIENTO');
     }
-    // El evento guarda la versión y la huella de lo que se deja de aceptar.
+    // El evento guarda la versión y la huella de lo que se deja de aprobar.
     await registrarEventoConsentimiento(
       idUsuario,
       ficha.id_ficha,
@@ -816,24 +859,47 @@ export async function quitarConsentimiento(idUsuario: number): Promise<MiFicha> 
       client,
     );
     await omitirConsentimientoPendienteSuperado(client, ficha.id_ficha, idUsuario);
-    const anterior = ficha.estado_publicacion;
-    if (anterior === 'en_revision' || anterior === 'publicada') {
-      const idAuditoria = await transicionar(
-        ficha,
-        { estado: 'borrador', aprobadaPor: null },
-        idUsuario,
-        'Un integrante revocó su consentimiento: la ficha deja de ser pública',
-        client,
-      );
-      await avisarFichaRevocada(client, {
-        ficha: paraAviso(ficha),
-        id_auditoria: idAuditoria,
-        actor: idUsuario,
-        estadoAnterior: anterior,
-      });
-    }
+    await regresarSiNoHayMayoria(
+      ficha,
+      { causa: 'retiro', actor: idUsuario, sinAvisarA: idUsuario },
+      client,
+    );
   });
   return obtenerMiFicha(idUsuario);
+}
+
+// ─── Cambio de integrantes (lo usa teamRequest.service) ────────────────────
+
+/**
+ * Alguien entró al equipo: su nombre aparece en la ficha y la mayoría se
+ * calcula con el equipo nuevo. Si se pierde, la ficha vuelve a borrador (#11);
+ * a quien entra se le avisa con el #7 si la ficha está completa.
+ * Recibe la ficha ya BLOQUEADA en esta transacción (orden de bloqueo:
+ * proyecto → ficha → usuarios) y se llama después de insertar al integrante.
+ */
+export async function revisarFichaTrasNuevoIntegrante(
+  ficha: FichaRow,
+  e: { idNuevo: number; actor: number },
+  client: pg.PoolClient,
+): Promise<number[]> {
+  const regresada = await regresarSiNoHayMayoria(
+    ficha,
+    // A quien entra no se le manda el #11: nunca vio la ficha publicada.
+    { causa: 'equipo', actor: e.actor, sinAvisarA: e.idNuevo },
+    client,
+  );
+  if (ficha.estado_publicacion === 'retirada') return [];
+  if (ficha.id_proyecto === null || camposFaltantes(ficha).length > 0) return [];
+  return avisarConsentimientoPendiente(client, {
+    ficha: paraAviso(ficha),
+    version: versionAviso(),
+    huella: await huellaActual(ficha, client),
+    actor: null,
+    nuevoIntegrante: {
+      id: e.idNuevo,
+      publicada: ficha.estado_publicacion === 'publicada' && !regresada,
+    },
+  });
 }
 
 // ─── Fotos de la ficha (las usa media.service) ─────────────────────────────
@@ -913,13 +979,13 @@ export async function listarRevisiones(actor: Actor): Promise<FichaEnRevision[]>
         folio: f.codigo_folio,
         mentor: f.mentor_nombre,
         enviada_en: f.updated_at.toISOString(),
-        // Misma regla que el equipo; "revocó" se ve como "no ha aceptado".
+        // Misma regla que el equipo; "la retiró" se ve como "no ha aprobado".
         integrantes: integrantes.map((i) => ({
           nombre: i.nombre,
           estado: estadoParaOtros(i),
           vigente: i.vigente,
         })),
-        consentimiento_completo: integrantes.length > 0 && integrantes.every((i) => i.vigente),
+        aprobacion: resumirAprobacion(integrantes),
         tecnologias: tecnologias.map((t) => t.nombre),
         fotos_pendientes: f.fotos_pendientes,
       };
@@ -927,7 +993,7 @@ export async function listarRevisiones(actor: Actor): Promise<FichaEnRevision[]>
   );
 }
 
-/** en_revision -> publicada. Vuelve a exigir el consentimiento completo. */
+/** en_revision -> publicada. Vuelve a exigir la mayoría del equipo. */
 export async function aprobarFicha(
   idFicha: number,
   actor: Actor,
@@ -936,7 +1002,7 @@ export async function aprobarFicha(
     const { ficha, proyecto } = await fichaParaRevisar(idFicha, actor, client);
     asegurarTransicionFicha(ficha.estado_publicacion, 'publicada');
     asegurarRegistrado(proyecto);
-    await asegurarConsentimientoCompleto(proyecto.id_proyecto, ficha, client);
+    await asegurarMayoria(proyecto.id_proyecto, ficha, client);
     const idAuditoria = await transicionar(
       ficha,
       { estado: 'publicada', aprobadaPor: actor.id, motivoRechazo: null, marcarPublicada: true },

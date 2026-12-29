@@ -4,12 +4,11 @@ import {
   emitirFirma,
   moderarFoto,
   registrarFoto,
-  solicitarRetiro,
   type AccionModeracion,
   type RegistroFoto,
   type SolicitudFirma,
 } from '../services/media.service.js';
-import type { FiltroModeracion } from '../models/media.model.js';
+import type { EstadoMedia } from '../models/media.model.js';
 
 export async function firmaHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -29,30 +28,9 @@ export async function registrarHandler(req: Request, res: Response, next: NextFu
   }
 }
 
-export async function solicitarRetiroHandler(req: Request, res: Response, next: NextFunction) {
-  try {
-    const motivo = (req.body as { motivo?: string | null }).motivo;
-    const resultado = await solicitarRetiro(
-      Number(req.params.id),
-      motivo,
-      req.user?.id ?? null,
-      req.ip ?? null,
-    );
-    res.status(202).json({
-      resultado,
-      message:
-        resultado === 'oculta'
-          ? 'La foto se ocultó y la coordinación revisará tu solicitud.'
-          : 'Recibimos tu solicitud. La coordinación la revisará pronto; mientras tanto la foto sigue visible.',
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
 export async function colaModeracionHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const estado = (req.query.estado as FiltroModeracion | undefined) ?? 'pendiente';
+    const estado = (req.query.estado as EstadoMedia | undefined) ?? 'pendiente';
     res.json(await colaDeModeracion(estado));
   } catch (err) {
     next(err);

@@ -3,8 +3,6 @@
 //   Publicas (sin sesion):   GET  /public/eventos, /public/eventos/:slug (con agenda)
 //                            GET  /public/fichas, /public/fichas/filtros,
 //                                 /public/fichas/:slug, /public/destacados
-//                            POST /media/:id/solicitar-retiro  (limites por IP y
-//                            por evento en Postgres; ver retiroLimites.service)
 //   Alumno:                  /vitrina/mi-ficha... (su equipo; el service lo valida)
 //   Mentor y coordinacion:   /vitrina/revisiones, /vitrina/fichas/:id/aprobar|rechazar
 //                            (el service exige ser el mentor asignado o admin)
@@ -16,12 +14,7 @@
 //                            sube a un evento ni a la ficha de otro equipo).
 import { Router } from 'express';
 import multer from 'multer';
-import {
-  authenticate,
-  authenticateOptional,
-  requireOnboarded,
-  requireRole,
-} from '../middleware/auth.js';
+import { authenticate, requireOnboarded, requireRole } from '../middleware/auth.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
   actualizarHandler,
@@ -39,7 +32,6 @@ import {
   firmaHandler,
   moderarHandler,
   registrarHandler,
-  solicitarRetiroHandler,
 } from '../controllers/media.controller.js';
 import {
   accionAdminHandler,
@@ -59,7 +51,6 @@ import {
   obtenerPublicaHandler,
   quitarConsentimientoHandler,
   rechazarHandler,
-  retirarMiFichaHandler,
   revisionesHandler,
 } from '../controllers/ficha.controller.js';
 import { crearHandlersFake } from '../controllers/fakeStorage.controller.js';
@@ -81,12 +72,11 @@ import {
   paramsIdMedia,
   paramsSlug,
   registrarMediaBody,
-  solicitarRetiroBody,
 } from '../schemas/vitrina.schema.js';
 import { obtenerStorage } from '../storage/index.js';
 import { FakeStorageProvider } from '../storage/fake.provider.js';
 import { MAX_BYTES_FOTO } from '../storage/storageProvider.js';
-import { badRequest } from '../utils/errors.js';
+import { badRequest, notFound } from '../utils/errors.js';
 
 const router = Router();
 
@@ -98,16 +88,6 @@ router.get('/public/fichas', validateQuery(fichasPublicasQuery), buscarPublicasH
 router.get('/public/fichas/filtros', filtrosPublicosHandler);
 router.get('/public/fichas/:slug', validateParams(paramsSlug), obtenerPublicaHandler);
 router.get('/public/destacados', destacadosHandler);
-
-// El limite de retiros NO es un middleware en memoria: en Vercel cada
-// instancia tendria su propio contador. Lo aplica media.service en Postgres.
-router.post(
-  '/media/:id/solicitar-retiro',
-  authenticateOptional,
-  validateParams(paramsIdMedia),
-  validateBody(solicitarRetiroBody),
-  solicitarRetiroHandler,
-);
 
 // ─── Coordinacion ──────────────────────────────────────────────────────────
 const admin = Router();
@@ -166,9 +146,11 @@ alumno.use(authenticate, requireRole('alumno'), requireOnboarded);
 alumno.get('/', miFichaHandler);
 alumno.put('/', validateBody(fichaBody), guardarMiFichaHandler);
 alumno.post('/enviar', enviarMiFichaHandler);
-alumno.post('/retirar', validateBody(motivoBody), retirarMiFichaHandler);
 alumno.post('/consentimiento', validateBody(consentimientoBody), darConsentimientoHandler);
 alumno.delete('/consentimiento', quitarConsentimientoHandler);
+// Una ruta que no existe aqui es 404: sin esto caeria en el router de
+// revision (montado en /vitrina) y el alumno recibiria un 403 enganoso.
+alumno.use((_req, _res, next) => next(notFound('Ruta no encontrada')));
 
 // Montado en su propia ruta: el use() de arriba no debe alcanzar a
 // /vitrina/revisiones (un mentor recibiria el 403 de alumno).

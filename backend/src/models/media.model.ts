@@ -8,14 +8,6 @@ export type TipoMedia = (typeof TIPOS_MEDIA)[number];
 export const ESTADOS_MEDIA = ['pendiente', 'aprobada', 'rechazada', 'retirada'] as const;
 export type EstadoMedia = (typeof ESTADOS_MEDIA)[number];
 
-/**
- * Filtros de la cola de moderacion: los estados, mas "retiro_solicitado"
- * (fotos aprobadas, todavia visibles, con una solicitud de retiro que no se
- * aplico al instante por el freno global del evento).
- */
-export const FILTROS_MODERACION = [...ESTADOS_MEDIA, 'retiro_solicitado'] as const;
-export type FiltroModeracion = (typeof FILTROS_MODERACION)[number];
-
 export interface MediaRow {
   id_media: number;
   url: string;
@@ -29,7 +21,7 @@ export interface MediaRow {
   id_evento: number | null;
   id_ficha: number | null;
   estado: EstadoMedia;
-  /** Solicitud de retiro pendiente de decidir (la foto sigue visible). */
+  /** Sin uso desde que se quito la solicitud publica de retiro. */
   retiro_solicitado_en: Date | null;
   subido_por: number;
   /** Se fija al registrar; las de la coordinación no invalidan consentimientos. */
@@ -60,8 +52,7 @@ export interface MediaModeracionRow {
   ficha_nombre: string | null;
   ficha_slug: string | null;
   subido_por_nombre: string | null;
-  retiro_solicitado_en: Date | null;
-  /** Comentario de la ultima solicitud de retiro (motivo). */
+  /** Comentario del ultimo retiro (motivo). */
   motivo_retiro: string | null;
   fecha_retiro: Date | null;
 }
@@ -296,23 +287,7 @@ export async function cambiarEstadoMedia(
   estado: EstadoMedia,
   client: pg.PoolClient,
 ): Promise<void> {
-  // Cualquier decision de la coordinacion resuelve la solicitud pendiente.
-  await client.query(
-    `UPDATE media SET estado = $2, retiro_solicitado_en = NULL WHERE id_media = $1`,
-    [idMedia, estado],
-  );
-}
-
-/** Marca una solicitud de retiro pendiente sin ocultar la foto. */
-export async function marcarRetiroSolicitado(
-  idMedia: number,
-  client: pg.PoolClient,
-): Promise<void> {
-  await client.query(
-    `UPDATE media SET retiro_solicitado_en = COALESCE(retiro_solicitado_en, now())
-     WHERE id_media = $1`,
-    [idMedia],
-  );
+  await client.query(`UPDATE media SET estado = $2 WHERE id_media = $1`, [idMedia, estado]);
 }
 
 export async function obtenerMedia(idMedia: number, db: Db = pool): Promise<MediaRow | null> {
@@ -360,15 +335,11 @@ export async function listarFotosAprobadasDeFicha(idFicha: number): Promise<Foto
 }
 
 export async function listarMediaParaModeracion(
-  filtro: FiltroModeracion,
+  estado: EstadoMedia,
 ): Promise<MediaModeracionRow[]> {
-  const where =
-    filtro === 'retiro_solicitado'
-      ? `m.estado = 'aprobada' AND m.retiro_solicitado_en IS NOT NULL`
-      : `m.estado = $1`;
   const res = await pool.query<MediaModeracionRow>(
     `SELECT m.id_media, m.url, m.tipo, m.ancho, m.alto, m.texto_alt, m.credito, m.estado,
-            m.created_at, m.id_evento, m.retiro_solicitado_en,
+            m.created_at, m.id_evento,
             e.titulo AS evento_titulo, e.slug AS evento_slug,
             m.id_ficha, fi.nombre AS ficha_nombre, fi.slug AS ficha_slug,
             u.nombre AS subido_por_nombre,
@@ -380,13 +351,15 @@ export async function listarMediaParaModeracion(
      LEFT JOIN LATERAL (
        SELECT a.comentario, a.fecha
        FROM vitrina_auditoria a
-       WHERE a.entidad = 'media' AND a.id_entidad = m.id_media AND a.estado_nuevo IN ('retirada', 'retiro_solicitado')
+       WHERE a.entidad = 'media' AND a.id_entidad = m.id_media AND a.estado_nuevo = 'retirada'
        ORDER BY a.fecha DESC, a.id_auditoria DESC
        LIMIT 1
      ) r ON true
-     WHERE ${where}
-     ORDER BY m.created_at, m.id_media`,
-    filtro === 'retiro_solicitado' ? [] : [filtro],
+     WHERE m.estado = $1
+     -- Las colas, de la mas antigua a la mas nueva; las aprobadas, al reves.
+     ORDER BY CASE WHEN m.estado = 'aprobada' THEN m.created_at END DESC,
+              m.created_at, m.id_media`,
+    [estado],
   );
   return res.rows;
 }

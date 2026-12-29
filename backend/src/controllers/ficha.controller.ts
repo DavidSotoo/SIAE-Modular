@@ -14,7 +14,6 @@ import {
   obtenerMiFicha,
   quitarConsentimiento,
   rechazarFicha,
-  retirarMiFicha,
   type AccionAdminFicha,
   type Actor,
   type EntradaAgenda,
@@ -71,11 +70,6 @@ export const guardarMiFichaHandler = manejar(async (req, res) => {
 
 export const enviarMiFichaHandler = manejar(async (req, res) => {
   res.json(await enviarMiFicha(req.user!.id));
-});
-
-export const retirarMiFichaHandler = manejar(async (req, res) => {
-  const { motivo } = req.body as { motivo?: string | null };
-  res.json(await retirarMiFicha(req.user!.id, motivo));
 });
 
 export const darConsentimientoHandler = manejar(async (req, res) => {
