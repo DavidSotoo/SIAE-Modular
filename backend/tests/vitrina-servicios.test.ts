@@ -6,7 +6,6 @@ import {
   crearEvento,
   elegirSlugLibre,
   generarSlugBase,
-  obtenerEventoPublico,
   listarEventosPublicos,
   publicarEvento,
   type EntradaEvento,
@@ -17,10 +16,8 @@ import {
   MAX_FOTOS_POR_EVENTO,
   moderarFoto,
   registrarFoto,
-  solicitarRetiro,
 } from '../src/services/media.service.js';
 import { TRANSICIONES_EVENTO, TRANSICIONES_MEDIA } from '../src/services/vitrinaEstados.service.js';
-import { hashDeIp, salDeIp } from '../src/services/retiroLimites.service.js';
 import { obtenerStorage, crearStorageProvider } from '../src/storage/index.js';
 import { FakeStorageProvider } from '../src/storage/fake.provider.js';
 import {
@@ -421,7 +418,7 @@ describe('Fotos: transiciones de moderacion', () => {
       ...entrada({ titulo: 'TEST-Evento publicado' }),
       id_portada: foto.id_media,
     });
-    await solicitarRetiro(foto.id_media, 'Aparezco yo', null);
+    await moderarFoto(foto.id_media, 'retirar', idAdmin, 'Lo pidió quien aparece');
     expect(fake.existe(foto.proveedor_id!)).toBe(true);
 
     await moderarFoto(foto.id_media, 'rechazar', idAdmin);
@@ -429,50 +426,6 @@ describe('Fotos: transiciones de moderacion', () => {
     expect(fake.existe(foto.proveedor_id!)).toBe(false);
     const ev = await pool.query(`SELECT id_portada FROM eventos WHERE id_evento = $1`, [id]);
     expect(ev.rows[0].id_portada).toBeNull();
-  });
-});
-
-describe('Fotos: solicitar retiro', () => {
-  it('oculta la foto al instante y la deja en la cola, sin guardar quien (anonimo)', async () => {
-    const id = await eventoPublicado('TEST-Galeria con retiro');
-    const foto = await subirFoto(id);
-    const antes = await obtenerEventoPublico('test-galeria-con-retiro');
-    expect(antes.fotos.map((f) => f.id_media)).toContain(foto.id_media);
-
-    await solicitarRetiro(foto.id_media, '  Soy yo en la foto  ', null);
-
-    const despues = await obtenerEventoPublico('test-galeria-con-retiro');
-    expect(despues.fotos.map((f) => f.id_media)).not.toContain(foto.id_media);
-    expect(await estadoDe(foto.id_media)).toBe('retirada');
-
-    const [ultimo] = await historialDe('media', foto.id_media);
-    expect(ultimo).toMatchObject({
-      estado_anterior: 'aprobada',
-      estado_nuevo: 'retirada',
-      id_usuario_accion: null,
-      comentario: 'Solicitud de retiro: Soy yo en la foto',
-    });
-  });
-
-  it('responde 404 para fotos que no estan a la vista', async () => {
-    const id = await eventoPublicado();
-    const [pendiente] = await insertarFotos(id, 1, 'pendiente');
-    await expect(solicitarRetiro(pendiente, null, null)).rejects.toMatchObject({
-      statusCode: 404,
-    });
-    const borrador = await crearEvento(entrada({ titulo: 'TEST-Borrador' }), idAdmin);
-    const [enBorrador] = await insertarFotos(borrador.id_evento, 1, 'aprobada');
-    await expect(solicitarRetiro(enBorrador, null, null)).rejects.toMatchObject({
-      statusCode: 404,
-    });
-  });
-
-  it('limita el motivo a 500 caracteres', async () => {
-    const id = await eventoPublicado();
-    const [idMedia] = await insertarFotos(id, 1, 'aprobada');
-    await expect(solicitarRetiro(idMedia, 'x'.repeat(501), null)).rejects.toMatchObject({
-      code: 'MOTIVO_DEMASIADO_LARGO',
-    });
   });
 });
 
@@ -502,27 +455,6 @@ describe('Limpieza de subidas huerfanas', () => {
       firma.public_id,
     ]);
     expect(quedan.rowCount).toBe(0);
-  });
-});
-
-// ─── Sal del hash de IPs ───────────────────────────────────────────────────
-
-describe('Sal del hash de IPs de los retiros', () => {
-  it('en produccion es obligatoria y debe tener al menos 16 caracteres', () => {
-    expect(() => salDeIp({ NODE_ENV: 'production' })).toThrow(/RETIRO_IP_SALT es obligatoria/);
-    expect(() => salDeIp({ NODE_ENV: 'production', RETIRO_IP_SALT: 'corta' })).toThrow(
-      /al menos 16/,
-    );
-    expect(salDeIp({ NODE_ENV: 'production', RETIRO_IP_SALT: 'x'.repeat(32) })).toBe(
-      'x'.repeat(32),
-    );
-  });
-
-  it('el hash no contiene la IP y cambia con la sal', () => {
-    const a = hashDeIp('198.51.100.7', 's'.repeat(16));
-    expect(a).toMatch(/^[0-9a-f]{64}$/);
-    expect(a).toBe(hashDeIp('198.51.100.7', 's'.repeat(16)));
-    expect(a).not.toBe(hashDeIp('198.51.100.7', 't'.repeat(16)));
   });
 });
 

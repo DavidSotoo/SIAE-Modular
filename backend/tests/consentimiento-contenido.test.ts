@@ -350,7 +350,7 @@ describe('Aceptar lo que se vio (referencia)', () => {
         statusCode: 409,
         code: 'FICHA_CAMBIO_AL_ACEPTAR',
         message:
-          'La ficha o el aviso de consentimiento cambió mientras lo revisabas. Revísalo de nuevo antes de aceptar.',
+          'La ficha o el aviso cambió mientras lo revisabas. Revísalo de nuevo antes de aprobar.',
       },
     );
     expect(await contarEventos(idFicha)).toBe(0);
@@ -370,8 +370,8 @@ describe('Aceptar lo que se vio (referencia)', () => {
   it('una referencia con la versión anterior del aviso da 409 y no deja evento', async () => {
     const idFicha = await fichaDeEquipo();
     const vista = await obtenerMiFicha(id(CODES.A1));
-    expect(vista.aviso.version).toBe('2026-12-v2');
-    fijarVersionAvisoParaPruebas('2027-01-v3'); // "despliegue" con la página abierta
+    expect(vista.aviso.version).toBe('2026-12-v3');
+    fijarVersionAvisoParaPruebas('2027-01-v4'); // "despliegue" con la página abierta
     await expect(darConsentimiento(id(CODES.A1), vista.referencia_contenido)).rejects.toMatchObject(
       { statusCode: 409, code: 'FICHA_CAMBIO_AL_ACEPTAR' },
     );
@@ -443,7 +443,7 @@ describe('Concurrencia: editar y aceptar a la vez', () => {
 // ─── Enviar, aprobar y fichas publicadas ───────────────────────────────────
 
 describe('Enviar y aprobar con la regla nueva', () => {
-  it('enviar con un consentimiento desactualizado da 409 con los nombres de quienes faltan', async () => {
+  it('enviar con un consentimiento desactualizado da 409: ya no cuenta para la mayoría', async () => {
     await fichaDeEquipo();
     await aceptar(id(CODES.A1));
     await aceptar(id(CODES.A2));
@@ -451,7 +451,7 @@ describe('Enviar y aprobar con la regla nueva', () => {
     await expect(enviarMiFicha(id(CODES.A1))).rejects.toMatchObject({
       statusCode: 409,
       code: 'CONSENTIMIENTO_INCOMPLETO',
-      datos: { faltan: ['TEST-Alumno A1', 'TEST-Alumno A2'] },
+      datos: { aprobacion: { aprobadas: 0, integrantes: 2, necesarias: 2, suficiente: false } },
     });
   });
 
@@ -460,11 +460,11 @@ describe('Enviar y aprobar con la regla nueva', () => {
     await aceptar(id(CODES.A1));
     await aceptar(id(CODES.A2));
     await enviarMiFicha(id(CODES.A1));
-    fijarVersionAvisoParaPruebas('2027-01-v3');
+    fijarVersionAvisoParaPruebas('2027-01-v4');
     await expect(aprobarFicha(idFicha, mentor())).rejects.toMatchObject({
       statusCode: 409,
       code: 'CONSENTIMIENTO_INCOMPLETO',
-      datos: { faltan: ['TEST-Alumno A1', 'TEST-Alumno A2'] },
+      datos: { aprobacion: { aprobadas: 0, integrantes: 2, necesarias: 2, suficiente: false } },
     });
     // Con la ficha en revisión no se puede editar, pero sí volver a aceptar.
     const vista = await obtenerMiFicha(id(CODES.A1));
@@ -481,7 +481,7 @@ describe('Enviar y aprobar con la regla nueva', () => {
     await aceptar(id(CODES.A2));
     await enviarMiFicha(id(CODES.A1));
     await aprobarFicha(idFicha, mentor());
-    fijarVersionAvisoParaPruebas('2027-01-v3');
+    fijarVersionAvisoParaPruebas('2027-01-v4');
     const vista = await obtenerMiFicha(id(CODES.A1));
     expect(vista.ficha!.estado_publicacion).toBe('publicada');
     expect(vista.integrantes.map((i) => i.estado)).toEqual(['desactualizado', 'desactualizado']);
