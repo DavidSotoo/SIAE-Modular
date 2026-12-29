@@ -14,6 +14,7 @@
 import { MAX_INTEGRANTES } from '../constants.js';
 import { skeletonTarjetas, skeletonLineas } from '../components/Skeleton.js';
 import { getMyProject } from '../services/project.service.js';
+import { ApiRequestError } from '../services/api.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { formatearFecha } from '../utils/fechas.js';
 import { escapeHtml } from '../utils/escapeHtml.js';
@@ -409,9 +410,41 @@ export class BuscarEquipoPage {
       showToast('Acción completada', { type: 'success' });
       this.loadSolicitudes(); // Refresh list
     } catch (err) {
-      showToast(mensajeDeError(err), { type: 'error' });
       btn.disabled = false;
       btn.textContent = originalText;
+      if (err instanceof ApiRequestError && err.code === 'CONFIRMAR_NOMBRE_EN_FICHA') {
+        this.confirmarNombreEnFicha(id, mensajeDeError(err), btn);
+        return;
+      }
+      showToast(mensajeDeError(err), { type: 'error' });
     }
+  }
+
+  /**
+   * El equipo ya tiene ficha publicada o en revisión: quien se une debe saber
+   * antes que su nombre completo aparecerá en ella. El texto es el del servidor.
+   */
+  private confirmarNombreEnFicha(id: number, aviso: string, disparador: HTMLElement): void {
+    const modal = new Modal({
+      id: 'modal-nombre-en-ficha',
+      title: 'Tu nombre aparecerá en la vitrina',
+      confirmLabel: 'Unirme al equipo',
+      contentHtml: `<p>${escapeHtml(aviso)}</p>`,
+      onConfirm: async (m) => {
+        m.setLoading(true);
+        try {
+          await acceptTeamRequest(id, true);
+          m.close();
+          m.destroy();
+          showToast('Te uniste al equipo.', { type: 'success' });
+          void this.loadSolicitudes();
+        } catch (err) {
+          m.setLoading(false);
+          showToast(mensajeDeError(err), { type: 'error' });
+        }
+      },
+    });
+    disparador.focus(); // al cancelar, el foco vuelve a "Aceptar"
+    modal.open();
   }
 }

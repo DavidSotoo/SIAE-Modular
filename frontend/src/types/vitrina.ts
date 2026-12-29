@@ -4,11 +4,7 @@
 export type TipoEvento = 'presentacion_final' | 'feria' | 'demo_day' | 'taller' | 'otro';
 export type EstadoEvento = 'borrador' | 'publicado' | 'archivado';
 export type EstadoMedia = 'pendiente' | 'aprobada' | 'rechazada' | 'retirada';
-export type AccionModeracion = 'aprobar' | 'rechazar' | 'retirar' | 'mantener';
-/** Filtros de la cola: los estados, mas las solicitudes frenadas (foto aun visible). */
-export type FiltroModeracion = EstadoMedia | 'retiro_solicitado';
-/** 'en_revision': el evento estaba bajo el freno global y la foto sigue visible. */
-export type ResultadoRetiro = 'oculta' | 'en_revision';
+export type AccionModeracion = 'aprobar' | 'rechazar' | 'retirar';
 
 export const ETIQUETAS_TIPO_EVENTO: Record<TipoEvento, string> = {
   presentacion_final: 'Presentación final',
@@ -134,7 +130,6 @@ export interface MediaModeracion extends MediaAdmin {
   ficha_nombre: string | null;
   ficha_slug: string | null;
   subido_por_nombre: string | null;
-  retiro_solicitado_en: string | null;
   motivo_retiro: string | null;
   fecha_retiro: string | null;
 }
@@ -267,13 +262,13 @@ export interface FichaDeEquipo {
 }
 
 /**
- * Estado del consentimiento frente al contenido actual (#36). 'revocado' solo
- * llega para la propia persona: para los demás, quien revocó se ve como
- * 'pendiente' (no ha aceptado).
+ * Estado de la aprobación de un integrante frente al contenido actual (#36).
+ * 'revocado' (la retiró) solo llega para la propia persona: para los demás se
+ * ve como 'pendiente' (no ha aprobado).
  */
 export type EstadoConsentimiento = 'aceptado' | 'desactualizado' | 'pendiente' | 'revocado';
 
-/** Por qué un consentimiento quedó desactualizado. */
+/** Por qué una aprobación ya no corresponde a la ficha actual. */
 export type MotivoDesactualizado = 'aviso' | 'contenido' | 'foto';
 
 export interface IntegranteConsentimiento {
@@ -287,6 +282,14 @@ export interface IntegranteConsentimiento {
   motivos: MotivoDesactualizado[];
 }
 
+/** Avance hacia la mayoría del equipo; el cálculo es solo del servidor. */
+export interface ResumenAprobacion {
+  aprobadas: number;
+  integrantes: number;
+  necesarias: number;
+  suficiente: boolean;
+}
+
 export interface MiFicha {
   proyecto: {
     titulo: string;
@@ -298,7 +301,11 @@ export interface MiFicha {
   };
   ficha: FichaDeEquipo | null;
   integrantes: IntegranteConsentimiento[];
-  consentimiento_completo: boolean;
+  aprobacion: ResumenAprobacion;
+  /** true si retirar la aprobación propia ahora regresaría la ficha a borrador. */
+  retirar_regresa_a_borrador: boolean;
+  /** Lo que falta llenar para poder enviarla. */
+  campos_faltantes: string[];
   aviso: { version: string; texto: string };
   /** Lo que esta respuesta muestra; POST consentimiento la exige. null sin ficha. */
   referencia_contenido: string | null;
@@ -346,12 +353,12 @@ export interface FichaEnRevision {
     estado: Exclude<EstadoConsentimiento, 'revocado'>;
     vigente: boolean;
   }[];
-  consentimiento_completo: boolean;
+  aprobacion: ResumenAprobacion;
   tecnologias: string[];
   fotos_pendientes: number;
 }
 
-/** Un evento del historial de consentimientos (solo coordinación; sin correos). */
+/** Un evento del historial de aprobaciones (solo coordinación; sin correos). */
 export interface EventoConsentimiento {
   id: string;
   nombre: string;

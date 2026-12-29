@@ -1,12 +1,11 @@
 // #/mi-vitrina — el equipo arma la ficha pública de su proyecto: editor con
-// vista previa, consentimiento de cada integrante (con el aviso y su versión),
-// fotos (nacen pendientes de moderación) y envío a revisión del mentor.
+// vista previa, aprobación de cada integrante (con el aviso y su versión), fotos
+// (nacen pendientes de moderación) y envío a revisión del mentor.
 import {
   darConsentimiento,
   enviarMiFicha,
   guardarMiFicha,
   obtenerMiFicha,
-  retirarMiFicha,
   revocarConsentimiento,
   subirFoto,
 } from '../services/vitrina.service.js';
@@ -39,10 +38,9 @@ const MAX_ALT = 300;
 
 const EXPLICACION_ESTADO: Record<EstadoFicha, string> = {
   borrador:
-    'Todavía no es pública. Cuando esté lista y todo el equipo haya dado su consentimiento, envíala a revisión.',
+    'Todavía no es pública. Cuando esté lista y la mayoría del equipo la apruebe, envíala a revisión.',
   en_revision: 'Tu mentor la está revisando. Mientras tanto no se puede editar.',
-  publicada:
-    'Ya es pública en la vitrina. Para cambiarla, retírala o revoca un consentimiento: vuelve a borrador.',
+  publicada: 'Ya es pública en la vitrina.',
   rechazada: 'Tu mentor pidió cambios. Corrígela y vuelve a enviarla.',
   retirada: 'No es pública. Si la editas y guardas, vuelve a borrador.',
 };
@@ -50,14 +48,14 @@ const EXPLICACION_ESTADO: Record<EstadoFicha, string> = {
 /** Por qué no se puede editar (solo los estados que el servidor no deja editar). */
 const MOTIVO_NO_EDITABLE: Partial<Record<EstadoFicha, string>> = {
   en_revision:
-    'No puedes editar la ficha mientras tu mentor la revisa. Si pide cambios, vuelve a ser editable.',
+    'No puedes editar la ficha mientras tu mentor la revisa. Si pide cambios, vuelve a ser editable. Para cambiarla antes, el equipo retira aprobaciones hasta perder la mayoría: la ficha vuelve a borrador.',
   publicada:
-    'No puedes editar una ficha publicada. Para cambiarla, retírala o revoca un consentimiento: vuelve a borrador.',
+    'No puedes editar una ficha publicada. Para cambiarla o quitarla, el equipo retira aprobaciones hasta perder la mayoría: deja de ser pública y vuelve a borrador.',
 };
 
 /**
  * Errores que significan "la ficha cambió de estado en otra pestaña o en otra
- * sesión" (el mentor la aprobó, un compañero la envió o revocó): en vez de solo
+ * sesión" (el mentor la aprobó, un compañero la envió o retiró su aprobación): en vez de solo
  * avisar, se recarga la ficha para que la vista muestre el estado real.
  */
 const CODIGOS_DESFASADOS = new Set([
@@ -68,9 +66,9 @@ const CODIGOS_DESFASADOS = new Set([
   'REFERENCIA_REQUERIDA',
 ]);
 
-/** Por qué no se puede aceptar con cambios sin guardar (se acepta lo guardado). */
+/** Por qué no se puede aprobar con cambios sin guardar (se aprueba lo guardado). */
 const AYUDA_CAMBIOS_SIN_GUARDAR =
-  'Tienes cambios sin guardar. Guarda la ficha antes de aceptar: se acepta lo que está guardado.';
+  'Tienes cambios sin guardar. Guarda la ficha antes de aprobar: se aprueba lo que está guardado.';
 
 /** Enlaces de la ficha: el servidor solo acepta https con dominio (ficha.service). */
 const ENLACES = [
@@ -94,10 +92,27 @@ function errorDeEnlace(valor: string, nombre: string): string | null {
   }
 }
 
-/** Nombres separados por comas y "y": "Ana", "Ana y Beto", "Ana, Beto y Carla". */
-function listaDeNombres(nombres: string[]): string {
-  if (nombres.length <= 1) return nombres.join('');
-  return `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+/** "falta 1" / "faltan 2". */
+const cuantasFaltan = (n: number) => (n === 1 ? 'falta 1' : `faltan ${n}`);
+
+/** Avance hacia la mayoría, en una línea. Los números los calcula el servidor. */
+function progresoAprobacion(d: MiFicha): string {
+  const { aprobadas, integrantes, necesarias, suficiente } = d.aprobacion;
+  const van = `${aprobadas} de ${integrantes} ${integrantes === 1 ? 'aprobación' : 'aprobaciones'}`;
+  const faltan = cuantasFaltan(necesarias - aprobadas);
+  switch (d.ficha?.estado_publicacion) {
+    case 'en_revision':
+      return `${van}; ${suficiente ? 'hay mayoría' : `${faltan} para que se pueda publicar`}`;
+    case 'publicada':
+      return `${van} de esta versión`;
+    case 'retirada':
+      return van;
+    default:
+      if (!suficiente) return `${van}; ${faltan} para poder enviarla`;
+      return d.campos_faltantes.length > 0
+        ? `${van}; completa: ${d.campos_faltantes.join(', ')}`
+        : `${van}; ya se puede enviar`;
+  }
 }
 
 export class MiVitrinaPage {
@@ -107,7 +122,7 @@ export class MiVitrinaPage {
   private tecnologias: Tecnologia[] = [];
   /** El formulario tal como se pintó (lo guardado); para saber si hay cambios sin guardar. */
   private formularioGuardado = '';
-  /** Recién guardado: se ofrece "Aceptar esta versión" junto a Guardar. */
+  /** Recién guardado: se ofrece "Aprobar esta versión" junto a Guardar. */
   private ofrecerAceptar = false;
 
   constructor(private container: HTMLElement) {}
@@ -181,19 +196,20 @@ export class MiVitrinaPage {
     const motivoNoEditable = editable
       ? null
       : (MOTIVO_NO_EDITABLE[estado] ?? 'En este estado no se puede editar la ficha.');
-    // Enviar exige ficha guardada, estado borrador o rechazada y el
-    // consentimiento vigente de TODO el equipo (no solo el propio).
-    const faltan = d.integrantes.filter((i) => !i.vigente);
-    const consentimientoCompleto = d.consentimiento_completo && faltan.length === 0;
+    // Enviar exige ficha guardada y completa, en borrador o rechazada, y la
+    // aprobación vigente de la mayoría (la cuenta la hace el servidor).
     const puedeEnviar =
-      Boolean(ficha) && (estado === 'borrador' || estado === 'rechazada') && consentimientoCompleto;
+      Boolean(ficha) &&
+      (estado === 'borrador' || estado === 'rechazada') &&
+      d.aprobacion.suficiente &&
+      d.campos_faltantes.length === 0;
 
     this.container.innerHTML = `
       <div class="section-header">
         <h1>Mi vitrina</h1>
         <p>La ficha pública de “${escapeHtml(d.proyecto.titulo)}”${
           d.proyecto.folio ? ` · Folio ${escapeHtml(d.proyecto.folio)}` : ''
-        }. Se publica cuando todo el equipo da su consentimiento y tu mentor la aprueba.</p>
+        }. Se publica cuando la mayoría del equipo la aprueba y tu mentor o la coordinación da el visto bueno.</p>
       </div>
 
       <div class="ficha-estado info-box" role="status" tabindex="-1">
@@ -240,15 +256,8 @@ export class MiVitrinaPage {
                       aria-describedby="ayuda-enviar">
                 <span class="material-symbols-outlined" aria-hidden="true">send</span> Enviar a revisión
               </button>
-              ${
-                ficha && estado !== 'retirada'
-                  ? `<button type="button" class="btn btn--ghost" id="btn-retirar">
-                       <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span> Retirar ficha
-                     </button>`
-                  : ''
-              }
             </div>
-            <p class="form-hint" id="ayuda-enviar">${this.ayudaEnviar(estado, faltan)}</p>
+            <p class="form-hint" id="ayuda-enviar">${this.ayudaEnviar(estado, puedeEnviar)}</p>
             ${this.ofertaAceptar()}
           </form>
         </section>
@@ -261,7 +270,7 @@ export class MiVitrinaPage {
       </div>
 
       <section class="card mi-vitrina__bloque" aria-labelledby="titulo-consentimiento">
-        <h2 id="titulo-consentimiento" class="text-title" tabindex="-1">Consentimiento del equipo</h2>
+        <h2 id="titulo-consentimiento" class="text-title" tabindex="-1">Aprobación del equipo</h2>
         ${this.consentimiento()}
       </section>
 
@@ -275,7 +284,7 @@ export class MiVitrinaPage {
   }
 
   /** Texto bajo "Enviar a revisión": por qué no se puede todavía, o qué falta. */
-  private ayudaEnviar(estado: EstadoFicha, faltan: { nombre: string; es_yo: boolean }[]): string {
+  private ayudaEnviar(estado: EstadoFicha, puedeEnviar: boolean): string {
     const d = this.datos!;
     if (!d.ficha) return 'Guarda la ficha para poder enviarla a revisión.';
     if (estado !== 'borrador' && estado !== 'rechazada') {
@@ -283,11 +292,10 @@ export class MiVitrinaPage {
         ? 'Para volver a enviarla, edítala y guárdala: regresa a borrador.'
         : 'Ya no está en borrador: no hay nada que enviar.';
     }
-    if (faltan.length > 0) {
-      const nombres = faltan.map((i) => escapeHtml(i.nombre) + (i.es_yo ? ' (tú)' : ''));
-      return `Para enviarla falta el consentimiento de: ${listaDeNombres(nombres)}.`;
-    }
-    return 'Todo el equipo ya dio su consentimiento. Guarda antes de enviar: se envía lo último guardado.';
+    const progreso = escapeHtml(progresoAprobacion(d));
+    return puedeEnviar
+      ? `${progreso}. Guarda antes de enviar: se envía lo último guardado.`
+      : `${progreso}.`;
   }
 
   private campos(editable: boolean): string {
@@ -368,9 +376,9 @@ export class MiVitrinaPage {
   }
 
   /**
-   * Justo después de guardar, si el propio consentimiento no cubre lo que se
-   * acaba de guardar: se ofrece aceptar ahí mismo (cada persona acepta por sí
-   * misma; guardar no acepta por nadie).
+   * Justo después de guardar, si la propia aprobación no cubre lo que se acaba
+   * de guardar: se ofrece aprobar ahí mismo (cada persona aprueba por sí
+   * misma; guardar no aprueba por nadie).
    */
   private ofertaAceptar(): string {
     const d = this.datos!;
@@ -380,12 +388,12 @@ export class MiVitrinaPage {
       <div class="info-box mi-vitrina__oferta" id="oferta-aceptar" tabindex="-1">
         <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span>
         <div>
-          <p><strong>Guardaste los cambios.</strong> Tu consentimiento no cubre esta versión todavía.
+          <p><strong>Guardaste los cambios.</strong> Tu aprobación no cubre esta versión todavía.
             Si estás de acuerdo con lo que guardaste y con el
-            <a href="#titulo-consentimiento" data-ir-aviso>aviso de consentimiento</a>, acéptala.</p>
+            <a href="#titulo-consentimiento" data-ir-aviso>aviso</a>, apruébala.</p>
           <button type="button" class="btn btn--primary" data-aceptar id="btn-aceptar-guardado"
                   aria-describedby="ayuda-aceptar-cambios">
-            <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> Aceptar esta versión
+            <span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> Aprobar esta versión
           </button>
         </div>
       </div>`;
@@ -402,34 +410,35 @@ export class MiVitrinaPage {
       </button>`;
     const botonRevocar = `
       <button type="button" class="btn btn--ghost" id="btn-revocar">
-        <span class="material-symbols-outlined" aria-hidden="true">block</span> Revocar mi consentimiento
+        <span class="material-symbols-outlined" aria-hidden="true">block</span> Retirar mi aprobación
       </button>`;
 
     let explicacion = '';
     let acciones = '';
     if (!d.ficha) {
-      acciones = '<p class="text-muted">Guarda la ficha para poder dar tu consentimiento.</p>';
+      acciones = '<p class="text-muted">Guarda la ficha para poder aprobarla.</p>';
     } else if (yo?.estado === 'aceptado') {
       acciones = botonRevocar;
     } else if (yo?.estado === 'desactualizado') {
       const porque = explicarMotivos(yo.motivos, d.aviso.version);
       if (publicada) {
-        // Publicada: no falta nada y sigue pública; solo se avisa qué pasará.
+        // Publicada: sigue pública; aprobar esta versión ayuda a conservar la
+        // mayoría si alguien retira la suya.
         explicacion = `<p class="info-box" id="explicacion-consentimiento">
             <span class="material-symbols-outlined" aria-hidden="true">info</span>
-            <span>Tu ficha sigue publicada. ${escapeHtml(porque)} Si vuelve a revisión, se te pedirá aceptar de nuevo.</span>
+            <span>Tu ficha sigue publicada. ${escapeHtml(porque)} Si estás de acuerdo, aprueba esta versión:
+              solo cuentan las aprobaciones de la versión actual.</span>
           </p>`;
-        acciones = botonRevocar;
       } else {
         explicacion = `<p class="info-box" id="explicacion-consentimiento">
             <span class="material-symbols-outlined" aria-hidden="true">history</span>
-            <span><strong>Tu consentimiento ya no corresponde a esta versión.</strong> ${escapeHtml(porque)}
-              Revisa la ficha y el aviso; si estás de acuerdo, acepta esta versión.</span>
+            <span><strong>Tu aprobación ya no corresponde a esta versión.</strong> ${escapeHtml(porque)}
+              Revisa la ficha y el aviso; si estás de acuerdo, aprueba esta versión.</span>
           </p>`;
-        acciones = botonAceptar('Aceptar esta versión') + botonRevocar;
       }
+      acciones = botonAceptar('Aprobar esta versión') + botonRevocar;
     } else {
-      acciones = botonAceptar('Acepto que se publique');
+      acciones = botonAceptar('Aprobar la ficha');
     }
 
     return `
@@ -437,7 +446,8 @@ export class MiVitrinaPage {
         <p>${escapeHtml(d.aviso.texto)}</p>
         <footer class="text-muted">Versión del aviso: ${escapeHtml(d.aviso.version)}</footer>
       </blockquote>
-      <ul class="consentimientos" aria-label="Consentimiento de cada integrante">
+      ${d.ficha ? `<p id="progreso-aprobacion"><strong>${escapeHtml(progresoAprobacion(d))}</strong></p>` : ''}
+      <ul class="consentimientos" aria-label="Aprobación de cada integrante">
         ${d.integrantes
           .map(
             (i) => `
@@ -565,7 +575,6 @@ export class MiVitrinaPage {
     this.actualizarAceptar();
 
     c.querySelector('#btn-enviar')?.addEventListener('click', () => void this.enviar());
-    c.querySelector('#btn-retirar')?.addEventListener('click', () => this.confirmarRetiro());
     c.querySelectorAll<HTMLButtonElement>('[data-aceptar]').forEach((b) =>
       b.addEventListener('click', () => void this.consentir(b)),
     );
@@ -573,7 +582,9 @@ export class MiVitrinaPage {
       e.preventDefault();
       c.querySelector<HTMLElement>('#titulo-consentimiento')?.focus();
     });
-    c.querySelector('#btn-revocar')?.addEventListener('click', () => this.confirmarRevocar());
+    c.querySelector<HTMLButtonElement>('#btn-revocar')?.addEventListener('click', (e) => {
+      void this.confirmarRetirarAprobacion(e.currentTarget as HTMLButtonElement);
+    });
     c.querySelector('#form-foto')?.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.subir();
@@ -659,7 +670,7 @@ export class MiVitrinaPage {
     return Boolean(this.datos?.ficha) && this.firmaFormulario() !== this.formularioGuardado;
   }
 
-  /** Con cambios sin guardar no se puede aceptar: primero se guarda. */
+  /** Con cambios sin guardar no se puede aprobar: primero se guarda. */
   private actualizarAceptar(): void {
     const sucio = this.hayCambiosSinGuardar();
     this.container
@@ -813,9 +824,9 @@ export class MiVitrinaPage {
   }
 
   /**
-   * Acepta lo que se está viendo: manda la referencia que vino con esta vista.
+   * Aprueba lo que se está viendo: manda la referencia que vino con esta vista.
    * Si la ficha o el aviso cambió mientras se leía (409), se recarga el
-   * contenido, se anuncia el cambio y NO se acepta solo: hay que revisarlo y
+   * contenido, se anuncia el cambio y NO se aprueba solo: hay que revisarlo y
    * volver a pulsar.
    */
   private async consentir(boton: HTMLButtonElement): Promise<void> {
@@ -824,7 +835,7 @@ export class MiVitrinaPage {
       this.actualizarAceptar();
       return;
     }
-    await this.accion(boton, () => darConsentimiento(referencia), 'Diste tu consentimiento.', {
+    await this.accion(boton, () => darConsentimiento(referencia), 'Aprobaste la ficha.', {
       manejarError: async (err) => {
         if (!(err instanceof ApiRequestError) || err.code !== 'FICHA_CAMBIO_AL_ACEPTAR') {
           return false;
@@ -832,61 +843,70 @@ export class MiVitrinaPage {
         await this.resincronizar('#titulo-consentimiento');
         // El aviso sale por el contenedor de avisos (aria-live, siempre en la
         // página), así el lector de pantalla lo anuncia aunque se repinte todo.
-        showToast(
-          `${err.message} Ya se muestra la versión actual; tu consentimiento no se guardó.`,
-          { type: 'error' },
-        );
+        showToast(`${err.message} Ya se muestra la versión actual; tu aprobación no se guardó.`, {
+          type: 'error',
+        });
         return true;
       },
     });
   }
 
-  private confirmarRevocar(): void {
-    const estado = this.datos!.ficha?.estado_publicacion;
-    const publica = estado === 'publicada' || estado === 'en_revision';
+  /**
+   * Antes de retirar la aprobación se vuelve a pedir la ficha: un compañero
+   * pudo retirar la suya con esta página abierta, y el diálogo debe decir si
+   * ESTE retiro la regresa a borrador.
+   */
+  private async confirmarRetirarAprobacion(boton: HTMLButtonElement): Promise<void> {
+    boton.disabled = true;
+    let actual: MiFicha;
+    try {
+      actual = await obtenerMiFicha();
+    } catch (err) {
+      showToast(mensajeDeError(err), { type: 'error' });
+      return;
+    } finally {
+      boton.disabled = false;
+    }
+    if (!boton.isConnected) return;
+    const estado = actual.ficha?.estado_publicacion;
+    const enJuego = estado === 'publicada' || estado === 'en_revision';
+    const regresa = actual.retirar_regresa_a_borrador;
+    const deja = estado === 'publicada' ? 'dejará de ser pública' : 'dejará de estar en revisión';
+    let efecto = '';
+    if (regresa) {
+      efecto = `<p class="info-box" id="retiro-efecto">
+          <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+          <span><strong>Con este retiro el equipo se queda sin mayoría: la ficha ${deja} de inmediato y
+            volverá a borrador.</strong> Para publicarla otra vez habrá que reunir la mayoría, enviarla a
+            revisión y que tu mentor o la coordinación dé el visto bueno.</span>
+        </p>`;
+    } else if (enJuego) {
+      efecto = `<p id="retiro-efecto">Por ahora el equipo conserva la mayoría sin tu aprobación.</p>`;
+    }
+    const regla = enJuego
+      ? `<p>Si queda la mayoría, la ficha sigue igual. Si se pierde, deja de ser pública o de estar en
+          revisión de inmediato y vuelve a borrador; así es como el equipo puede editarla. Tu nombre aparece
+          en la ficha mientras esté publicada, aunque retires tu aprobación.</p>`
+      : `<p>Sin la mayoría del equipo, la ficha no se puede enviar a revisión. Si la mayoría la aprueba y se
+          publica, tu nombre aparecerá en ella aunque retires tu aprobación.</p>`;
     const modal = new Modal({
-      id: 'modal-revocar',
-      title: 'Revocar mi consentimiento',
-      confirmLabel: 'Revocar',
+      id: 'modal-retirar-aprobacion',
+      title: 'Retirar mi aprobación',
+      confirmLabel: regresa ? 'Retirar y volver a borrador' : 'Retirar mi aprobación',
       confirmClass: 'btn--danger',
-      contentHtml: publica
-        ? '<p>La ficha <strong>dejará de ser pública de inmediato</strong> y volverá a borrador. Para publicarla otra vez tendrás que volver a aceptar, el equipo tendrá que enviarla a revisión y tu mentor o la coordinación aprobarla.</p>'
-        : '<p>Mientras no vuelvas a aceptar, tu equipo no podrá enviar la ficha a revisión.</p>',
+      contentHtml: `${efecto}${regla}
+        <p class="text-muted">Después no recibirás avisos para aprobarla otra vez, aunque la ficha cambie.
+          Puedes volver a aprobarla cuando quieras desde Mi vitrina.</p>`,
       onConfirm: async (m) => {
         m.setLoading(true);
-        await this.accion(null, revocarConsentimiento, 'Revocaste tu consentimiento.');
+        await this.accion(null, revocarConsentimiento, 'Retiraste tu aprobación.');
         m.close();
         m.destroy();
       },
     });
-    modal.open();
-  }
-
-  private confirmarRetiro(): void {
-    const modal = new Modal({
-      id: 'modal-retirar-ficha',
-      title: 'Retirar la ficha',
-      confirmLabel: 'Retirar',
-      confirmClass: 'btn--danger',
-      contentHtml: `
-        <p>La ficha dejará de verse en la vitrina. Puedes retomarla después: al editarla vuelve a borrador.</p>
-        <div class="form-group">
-          <label class="form-label" for="retiro-ficha-motivo">Motivo (opcional)</label>
-          <textarea id="retiro-ficha-motivo" class="form-control" rows="3" maxlength="1000"></textarea>
-        </div>`,
-      onConfirm: async (m) => {
-        const motivo = (m.bodyEl.querySelector('#retiro-ficha-motivo') as HTMLTextAreaElement)
-          .value;
-        m.setLoading(true);
-        await this.accion(
-          null,
-          () => retirarMiFicha(motivo.trim()),
-          'Ficha retirada de la vitrina.',
-        );
-        m.close();
-        m.destroy();
-      },
-    });
+    // Al deshabilitarlo perdió el foco: sin esto, Cancelar no sabría a dónde
+    // devolverlo.
+    boton.focus();
     modal.open();
   }
 

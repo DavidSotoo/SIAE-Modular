@@ -5,6 +5,7 @@ import { obtenerFichaPublica } from '../services/vitrina.service.js';
 import { ApiRequestError } from '../services/api.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { Lightbox } from '../components/Lightbox.js';
+import { CONTACTO_RETIRO_FOTO } from '../constants.js';
 import { skeletonPerfil } from '../components/Skeleton.js';
 import { fijarMetadatos } from '../components/PublicHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
@@ -65,7 +66,7 @@ export class FichaPublicaPage {
         <h1 class="state-empty__title">${noExiste ? 'Proyecto no encontrado' : 'No pudimos cargar el proyecto'}</h1>
         <div class="state-empty__msg">${
           noExiste
-            ? 'Puede que el enlace esté mal escrito o que el equipo haya retirado su ficha.'
+            ? 'Puede que el enlace esté mal escrito o que la ficha ya no esté publicada.'
             : escapeHtml(mensajeDeError(err))
         }</div>
         <div class="vitrina__acciones-error">
@@ -146,6 +147,7 @@ export class FichaPublicaPage {
             <section aria-labelledby="titulo-galeria" class="ficha__seccion">
               <h2 id="titulo-galeria" class="vitrina__subtitulo">Galería</h2>
               <div id="galeria"></div>
+              ${f.fotos.length > 0 ? `<p class="text-muted vitrina__ayuda">${CONTACTO_RETIRO_FOTO}</p>` : ''}
             </section>
           </div>
 

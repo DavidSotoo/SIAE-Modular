@@ -20,13 +20,11 @@ import type {
   EstadoMedia,
   EventoAdmin,
   EventoPublicoConGaleria,
-  FiltroModeracion,
   FiltrosEventos,
   FirmaSubida,
   MediaAdmin,
   MediaModeracion,
   PaginaEventos,
-  ResultadoRetiro,
 } from '../types/vitrina.js';
 
 // ─── Publico (sin sesion) ──────────────────────────────────────────────────
@@ -74,13 +72,6 @@ export const obtenerFichaPublica = (slug: string) =>
 
 export const fichasDestacadas = () => api.get<FichaTarjeta[]>('/public/destacados', true);
 
-export function solicitarRetiro(
-  idMedia: number,
-  motivo: string,
-): Promise<{ message: string; resultado: ResultadoRetiro }> {
-  return api.post(`/media/${idMedia}/solicitar-retiro`, { motivo: motivo || null }, true);
-}
-
 // ─── Coordinacion ──────────────────────────────────────────────────────────
 
 export const listarEventosAdmin = () => api.get<EventoAdmin[]>('/admin/eventos');
@@ -95,8 +86,8 @@ export const archivarEvento = (id: number) => api.delete<EventoAdmin>(`/admin/ev
 /** Borra de verdad un evento que nunca se publicó (409 si alguna vez lo estuvo). */
 export const eliminarEvento = (id: number) => api.post<void>(`/admin/eventos/${id}/eliminar`, {});
 
-export const colaModeracion = (filtro: FiltroModeracion) =>
-  api.get<MediaModeracion[]>(`/admin/media?estado=${filtro}`);
+export const colaModeracion = (estado: EstadoMedia) =>
+  api.get<MediaModeracion[]>(`/admin/media?estado=${estado}`);
 export const moderarFoto = (id: number, accion: AccionModeracion, comentario?: string) =>
   api.patch<{ id_media: number; estado: EstadoMedia }>(`/admin/media/${id}`, {
     accion,
@@ -118,9 +109,7 @@ export const asignarAgenda = (idEvento: number, proyectos: EntradaAgenda[]) =>
 export const obtenerMiFicha = () => api.get<MiFicha>('/vitrina/mi-ficha');
 export const guardarMiFicha = (f: EntradaFicha) => api.put<MiFicha>('/vitrina/mi-ficha', f);
 export const enviarMiFicha = () => api.post<MiFicha>('/vitrina/mi-ficha/enviar', {});
-export const retirarMiFicha = (motivo: string) =>
-  api.post<MiFicha>('/vitrina/mi-ficha/retirar', { motivo: motivo || null });
-/** Acepta lo que se vio: la referencia que devolvió GET mi-ficha (#36). */
+/** Aprueba lo que se vio: la referencia que devolvió GET mi-ficha (#36). */
 export const darConsentimiento = (referencia: string) =>
   api.post<MiFicha>('/vitrina/mi-ficha/consentimiento', { referencia });
 export const revocarConsentimiento = () => api.delete<MiFicha>('/vitrina/mi-ficha/consentimiento');

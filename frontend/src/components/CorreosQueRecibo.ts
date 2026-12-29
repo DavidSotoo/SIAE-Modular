@@ -40,8 +40,8 @@ const TEXTOS: Record<TipoNotificacion, { nombre: string; detalle: string }> = {
     detalle: 'El asesor aceptó o rechazó tu solicitud.',
   },
   ficha_consentimiento_pendiente: {
-    nombre: 'Consentimiento pendiente',
-    detalle: 'Tu equipo espera que aceptes (o no) publicar su ficha.',
+    nombre: 'Aprobación pendiente',
+    detalle: 'Tu equipo espera que revises su ficha y digas si la apruebas.',
   },
   ficha_en_revision: {
     nombre: 'Ficha por revisar',

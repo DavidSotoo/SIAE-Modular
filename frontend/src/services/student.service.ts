@@ -55,8 +55,15 @@ export const createTeamRequest = (
   body: TeamRequestCreate,
 ): Promise<TeamRequest> => api.post(`/projects/${id_proyecto}/team-requests`, body);
 
-export const acceptTeamRequest = (id_solicitud: number): Promise<void> =>
-  api.post(`/team-requests/${id_solicitud}/accept`, {});
+/**
+ * `confirmaNombre`: la persona ya sabe que su nombre completo aparecerá en la
+ * ficha del equipo (sin eso el servidor responde 409 CONFIRMAR_NOMBRE_EN_FICHA).
+ */
+export const acceptTeamRequest = (id_solicitud: number, confirmaNombre = false): Promise<void> =>
+  api.post(
+    `/team-requests/${id_solicitud}/accept`,
+    confirmaNombre ? { confirma_nombre_en_ficha: true } : {},
+  );
 
 export const rejectTeamRequest = (id_solicitud: number): Promise<void> =>
   api.post(`/team-requests/${id_solicitud}/reject`, {});

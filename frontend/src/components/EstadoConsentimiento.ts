@@ -1,4 +1,4 @@
-// Cómo se muestra el consentimiento de un integrante (#36). Lo usan el equipo
+// Cómo se muestra la aprobación de un integrante (#36). Lo usan el equipo
 // (#/mi-vitrina) y el mentor (#/revisiones-vitrina): misma regla, mismo texto.
 // Cada estado lleva ícono y texto, no solo color.
 import type { EstadoConsentimiento, MotivoDesactualizado } from '../types/vitrina.js';
@@ -13,9 +13,8 @@ interface Presentacion {
 }
 
 /**
- * `publicada`: con la ficha ya pública, un consentimiento de una versión
- * anterior no significa que falte algo (sigue publicada); solo se pedirá
- * aceptar de nuevo si vuelve a revisión.
+ * `publicada`: con la ficha ya pública, una aprobación anterior no significa
+ * que falte algo: la ficha sigue publicada.
  */
 export function presentarConsentimiento(
   estado: EstadoConsentimiento,
@@ -28,7 +27,7 @@ export function presentarConsentimiento(
         icono: 'check_circle',
         claseIcono: 'text-exito',
         claseBadge: 'badge--aceptada',
-        texto: `Aceptó esta versión${fecha}`,
+        texto: `Aprobó esta versión${fecha}`,
       };
     case 'desactualizado':
       return opciones.publicada
@@ -36,13 +35,13 @@ export function presentarConsentimiento(
             icono: 'check_circle',
             claseIcono: 'text-exito',
             claseBadge: 'badge--aceptada',
-            texto: `Aceptó la versión publicada${fecha}`,
+            texto: `Aprobó la versión publicada${fecha}`,
           }
         : {
             icono: 'history',
             claseIcono: 'text-muted',
             claseBadge: 'badge--borrador',
-            texto: `Aceptó una versión anterior${fecha}`,
+            texto: `Aprobó una versión anterior${fecha}`,
           };
     case 'revocado':
       // Solo llega para la propia persona (la API no se lo manda a otros).
@@ -50,7 +49,7 @@ export function presentarConsentimiento(
         icono: 'block',
         claseIcono: 'text-muted',
         claseBadge: 'badge--cancelada',
-        texto: 'Revocaste tu consentimiento',
+        texto: 'Retiraste tu aprobación',
       };
     case 'pendiente':
     default:
@@ -58,7 +57,7 @@ export function presentarConsentimiento(
         icono: 'schedule',
         claseIcono: 'text-muted',
         claseBadge: 'badge--pendiente',
-        texto: opciones.esYo ? 'No has aceptado' : 'No ha aceptado',
+        texto: opciones.esYo ? 'No has aprobado' : 'No ha aprobado',
       };
   }
 }
@@ -74,12 +73,12 @@ export function insigniaConsentimiento(
 }
 
 const TEXTO_MOTIVO: Record<MotivoDesactualizado, (version: string) => string> = {
-  aviso: (v) => `cambió el aviso de consentimiento (ahora es la versión ${v})`,
+  aviso: (v) => `cambió el aviso (ahora es la versión ${v})`,
   contenido: () => 'cambió el contenido de la ficha',
   foto: () => 'el equipo subió una foto nueva',
 };
 
-/** "Desde que aceptaste, cambió el contenido de la ficha y el equipo subió una foto nueva." */
+/** "Desde que la aprobaste, cambió el contenido de la ficha y el equipo subió una foto nueva." */
 export function explicarMotivos(motivos: MotivoDesactualizado[], version: string): string {
   const partes = motivos.map((m) => TEXTO_MOTIVO[m](version));
   if (partes.length === 0) return '';
@@ -87,5 +86,5 @@ export function explicarMotivos(motivos: MotivoDesactualizado[], version: string
     partes.length === 1
       ? partes[0]
       : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;
-  return `Desde que aceptaste, ${lista}.`;
+  return `Desde que la aprobaste, ${lista}.`;
 }

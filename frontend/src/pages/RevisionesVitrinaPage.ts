@@ -113,7 +113,10 @@ export class RevisionesVitrinaPage {
                   .join(' · ')}</dd></div>`
               : ''
           }
-          <div><dt>Consentimiento</dt><dd>
+          <div><dt>Aprobación del equipo</dt><dd>
+            <p>${f.aprobacion.aprobadas} de ${f.aprobacion.integrantes}; ${
+              f.aprobacion.suficiente ? 'hay mayoría' : 'todavía no hay mayoría'
+            }</p>
             <ul class="consentimientos">${f.integrantes
               .map(
                 (i) =>
@@ -131,14 +134,18 @@ export class RevisionesVitrinaPage {
         <p class="form-hint">${AVISO_APROBAR}.</p>
         <div class="revision__acciones">
           <button type="button" class="btn btn--primary" data-aprobar="${f.id_ficha}"
-                  ${f.consentimiento_completo ? '' : 'disabled'}>
+                  ${f.aprobacion.suficiente ? '' : `disabled aria-describedby="sin-mayoria-${f.id_ficha}"`}>
             <span class="material-symbols-outlined" aria-hidden="true">check</span> Aprobar<span class="sr-only"> ${nombre}</span>
           </button>
           <button type="button" class="btn btn--ghost" data-rechazar="${f.id_ficha}">
             <span class="material-symbols-outlined" aria-hidden="true">undo</span> Pedir cambios<span class="sr-only"> a ${nombre}</span>
           </button>
         </div>
-        ${f.consentimiento_completo ? '' : '<p class="text-error">Falta el consentimiento vigente de algún integrante (no ha aceptado o aceptó una versión anterior): no se puede aprobar todavía. El equipo puede aceptar esta versión sin editarla.</p>'}
+        ${
+          f.aprobacion.suficiente
+            ? ''
+            : `<p class="text-error" id="sin-mayoria-${f.id_ficha}">El equipo no tiene la mayoría de aprobaciones de esta versión (${f.aprobacion.aprobadas} de ${f.aprobacion.integrantes}; se necesitan ${f.aprobacion.necesarias}): no se puede publicar todavía. Pueden aprobarla sin editarla.</p>`
+        }
       </li>`;
   }
 
@@ -149,7 +156,8 @@ export class RevisionesVitrinaPage {
       title: 'Aprobar y publicar la ficha',
       confirmLabel: 'Aprobar y publicar',
       contentHtml: `
-        <p>“${escapeHtml(f.nombre)}” se publicará en la vitrina pública.</p>
+        <p>“${escapeHtml(f.nombre)}” se publicará en la vitrina pública con los nombres completos de
+          todos los integrantes.</p>
         <p><strong>${AVISO_APROBAR}.</strong></p>`,
       onConfirm: async (m) => {
         m.setLoading(true);
