@@ -895,8 +895,10 @@ describe('#7 con el consentimiento por contenido (#36)', () => {
     }
 
     // Retomada (vuelve a borrador) con otro resumen: #7 nuevos; se retira otra vez.
+    // Mañana, no una fecha fija: el primer guardado usa el reloj real y el #7
+    // tiene límite diario, así que debe ser otro día se corra cuando se corra.
     vi.useFakeTimers({ toFake: ['Date'] });
-    horaMx('2026-12-30T09:00:00');
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Retomada.' }));
     const pendientes = (await avisos('ficha_consentimiento_pendiente')).filter(
       (f) => f.correo_estado === 'pendiente',

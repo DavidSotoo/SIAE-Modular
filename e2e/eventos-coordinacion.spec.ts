@@ -29,8 +29,10 @@ async function crearBorrador(page: Page, titulo: string): Promise<Locator> {
   const form = await abrirNuevoEvento(page);
   await form.getByLabel('Título').fill(titulo);
   await form.getByLabel('Ciclo').fill('2027A');
-  await form.getByLabel(/^Inicio/).fill('2027-03-20T10:00');
-  await form.getByLabel(/^Fin/).fill('2027-03-20T12:00');
+  // Relativo a hoy: el formulario solo acepta del año pasado a dos años adelante.
+  const anio = new Date().getFullYear() + 1;
+  await form.getByLabel(/^Inicio/).fill(`${anio}-03-20T10:00`);
+  await form.getByLabel(/^Fin/).fill(`${anio}-03-20T12:00`);
   await form.getByRole('button', { name: 'Crear borrador' }).click();
   await expect(page.getByText('Evento creado como borrador.')).toBeVisible();
   return page.getByRole('row').filter({ hasText: titulo });
@@ -89,8 +91,9 @@ for (const tema of ['light', 'dark'] as const) {
       ).toBe(true);
 
       // Con fecha capturada, en es-MX: "dd/mm/aaaa, hh:mm a. m." debe verse completo.
-      await form.getByLabel(/^Inicio/).fill('2026-12-15T10:00');
-      await form.getByLabel(/^Fin/).fill('2026-12-15T13:00');
+      const anio = new Date().getFullYear();
+      await form.getByLabel(/^Inicio/).fill(`${anio}-12-15T10:00`);
+      await form.getByLabel(/^Fin/).fill(`${anio}-12-15T13:00`);
       await page.screenshot({
         path: `test-results/capturas/nuevo-evento-${tema}-${ancho}.png`,
       });

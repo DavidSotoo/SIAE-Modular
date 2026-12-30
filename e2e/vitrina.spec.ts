@@ -101,6 +101,8 @@ test.describe('visitante sin sesion', () => {
 test.describe('coordinacion', () => {
   test('crea un evento, lo publica y sube una foto', async ({ page, iniciarSesion }) => {
     const titulo = `E2E-Presentaciones finales ${Date.now()}`;
+    // Relativo a hoy: el formulario solo acepta del año pasado a dos años adelante.
+    const anio = new Date().getFullYear();
     await iniciarSesion('admin');
     await page.goto('/#/admin/eventos');
     await esperarCarga(page);
@@ -115,12 +117,12 @@ test.describe('coordinacion', () => {
     await form.getByLabel('Título').fill(titulo);
     await form.getByLabel('Tipo').selectOption('presentacion_final');
     await form.getByLabel('Ciclo').fill('2026B');
-    await form.getByLabel('Inicio').fill('2026-12-15T10:00');
-    await form.getByLabel('Fin').fill('2026-12-15T09:00');
+    await form.getByLabel('Inicio').fill(`${anio}-12-15T10:00`);
+    await form.getByLabel('Fin').fill(`${anio}-12-15T09:00`);
     await form.getByLabel('Lugar').click(); // sale del campo: se muestra el error
     await expect(form.getByText('El fin no puede ser antes del inicio.')).toBeVisible();
     await expect(crear).toBeDisabled();
-    await form.getByLabel('Fin').fill('2026-12-15T13:00');
+    await form.getByLabel('Fin').fill(`${anio}-12-15T13:00`);
     await form.getByLabel('Lugar').fill('Auditorio Matute Remus');
     await expect(crear).toBeEnabled();
     await crear.click();
@@ -327,6 +329,8 @@ test.describe('zona horaria del formulario de eventos', () => {
     iniciarSesion,
   }) => {
     const titulo = `E2E-Zona horaria ${Date.now()}`;
+    // Relativo a hoy: el formulario solo acepta del año pasado a dos años adelante.
+    const anio = new Date().getFullYear() + 1;
     await iniciarSesion('admin');
     await page.goto('/#/admin/eventos');
     await esperarCarga(page);
@@ -340,8 +344,8 @@ test.describe('zona horaria del formulario de eventos', () => {
     await form.getByLabel('Título').fill(titulo);
     await form.getByLabel('Tipo').selectOption('feria');
     await form.getByLabel('Ciclo').fill('2027A');
-    await form.getByLabel('Inicio (Hora de Guadalajara)').fill('2027-03-20T10:00');
-    await form.getByLabel('Fin (Hora de Guadalajara)').fill('2027-03-20T13:30');
+    await form.getByLabel('Inicio (Hora de Guadalajara)').fill(`${anio}-03-20T10:00`);
+    await form.getByLabel('Fin (Hora de Guadalajara)').fill(`${anio}-03-20T13:30`);
     await form.getByRole('button', { name: 'Crear borrador' }).click();
     await expect(page.getByText('Evento creado como borrador.')).toBeVisible();
 
@@ -355,8 +359,8 @@ test.describe('zona horaria del formulario de eventos', () => {
         [titulo],
       );
       expect(rows).toHaveLength(1);
-      expect(rows[0].inicio.toISOString()).toBe('2027-03-20T16:00:00.000Z');
-      expect(rows[0].fin.toISOString()).toBe('2027-03-20T19:30:00.000Z');
+      expect(rows[0].inicio.toISOString()).toBe(`${anio}-03-20T16:00:00.000Z`);
+      expect(rows[0].fin.toISOString()).toBe(`${anio}-03-20T19:30:00.000Z`);
     } finally {
       await db.end();
     }
@@ -365,7 +369,9 @@ test.describe('zona horaria del formulario de eventos', () => {
     const fila = page.getByRole('row').filter({ hasText: titulo });
     await fila.getByRole('button', { name: /Editar/ }).click();
     const editar = page.getByRole('dialog', { name: 'Editar evento' });
-    await expect(editar.getByLabel('Inicio (Hora de Guadalajara)')).toHaveValue('2027-03-20T10:00');
-    await expect(editar.getByLabel('Fin (Hora de Guadalajara)')).toHaveValue('2027-03-20T13:30');
+    await expect(editar.getByLabel('Inicio (Hora de Guadalajara)')).toHaveValue(
+      `${anio}-03-20T10:00`,
+    );
+    await expect(editar.getByLabel('Fin (Hora de Guadalajara)')).toHaveValue(`${anio}-03-20T13:30`);
   });
 });
