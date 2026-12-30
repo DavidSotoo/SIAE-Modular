@@ -420,11 +420,16 @@ function cuerpoConNombre(
   return armar(nombreFicha(f, disponible));
 }
 
+const REGLAS_DE_PUBLICACION =
+  'los nombres completos de todos los integrantes, aunque alguien no la apruebe; basta con la ' +
+  'mayoría del equipo. No se publica tu correo ni tu código de alumno. Si el contenido cambia, ' +
+  'se aprueba otra vez.';
+
 /** Qué pasa al publicarse: lo mismo que dice el aviso (AVISO_CONSENTIMIENTO). */
-const QUE_SE_PUBLICA =
-  'Será pública y mostrará los nombres completos de todos los integrantes, aunque alguien no ' +
-  'la apruebe; basta con la mayoría del equipo. No se publica tu correo ni tu código de ' +
-  'alumno. Si el contenido cambia, se aprueba otra vez.';
+const QUE_SE_PUBLICA = `Será pública y mostrará ${REGLAS_DE_PUBLICACION}`;
+
+/** Lo mismo en presente, para quien entra a un equipo con la ficha ya publicada. */
+const QUE_ESTA_PUBLICADO = `La ficha muestra ${REGLAS_DE_PUBLICACION}`;
 
 /** Texto del #7 según la situación de la persona. */
 function avisoConsentimiento(
@@ -433,8 +438,9 @@ function avisoConsentimiento(
   i: IntegranteConsentimientoRow,
   entroConFichaPublica: boolean,
 ): { titulo: string; cuerpo: string } {
+  const cierre = entroConFichaPublica ? QUE_ESTA_PUBLICADO : QUE_SE_PUBLICA;
   const cuerpo = (armar: (nombre: string) => string) =>
-    cuerpoConNombre(f, 100, (n) => `${armar(n)}\n\n${QUE_SE_PUBLICA}`);
+    cuerpoConNombre(f, 100, (n) => `${armar(n)}\n\n${cierre}`);
   if (entroConFichaPublica) {
     return {
       titulo: 'Tu nombre aparece en la ficha de tu equipo',

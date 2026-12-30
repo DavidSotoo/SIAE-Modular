@@ -305,6 +305,14 @@ describe('Alguien se une al equipo', () => {
     expect((await obtenerFichaPublica(slug)).integrantes).toContain('TEST-Alumno A3');
     const [aviso] = await avisosDe('ficha_consentimiento_pendiente', CODES.A3);
     expect(aviso.titulo).toBe('Tu nombre aparece en la ficha de tu equipo');
+    // Ya está publicada: el cierre va en presente, no "Será pública".
+    expect(aviso.cuerpo).toContain('ya es pública');
+    expect(aviso.cuerpo).toContain(
+      'La ficha muestra los nombres completos de todos los integrantes, aunque alguien no la ' +
+        'apruebe; basta con la mayoría del equipo. No se publica tu correo ni tu código de ' +
+        'alumno. Si el contenido cambia, se aprueba otra vez.',
+    );
+    expect(aviso.cuerpo).not.toContain('Será pública');
     expect(await avisosDe('ficha_revocada', CODES.A1)).toEqual([]);
   });
 
@@ -326,6 +334,7 @@ describe('Alguien se une al equipo', () => {
     expect(await avisosDe('ficha_revocada', CODES.A4)).toEqual([]);
     const [aviso] = await avisosDe('ficha_consentimiento_pendiente', CODES.A4);
     expect(aviso.titulo).toBe('Tu equipo espera tu respuesta sobre su ficha');
+    expect(aviso.cuerpo).toContain('Será pública y mostrará');
   });
 
   it('quien pide unirse también confirma antes, con la ficha en revisión', async () => {
