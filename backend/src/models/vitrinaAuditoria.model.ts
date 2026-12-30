@@ -20,7 +20,7 @@ export interface NuevaAuditoria {
   idEntidad: number;
   estadoAnterior: string | null;
   estadoNuevo: string;
-  /** null cuando actua alguien sin sesion (p. ej. una solicitud de retiro). */
+  /** null cuando actuo alguien sin sesion (las antiguas solicitudes de retiro). */
   idUsuario: number | null;
   comentario?: string | null;
 }

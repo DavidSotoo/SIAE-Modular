@@ -171,11 +171,11 @@ JOIN skills s ON s.nombre = t.skill;
 -- Sin huella_contenido (NULL, migración 012): la huella la calcula solo el
 -- backend (huellaFicha.service.ts) y no se duplica aquí. Por eso estos
 -- consentimientos NO son vigentes: las fichas sembradas siguen publicadas,
--- pero para volver a enviarlas o aprobarlas el equipo debe aceptar en la app.
+-- pero para volver a enviarlas o publicarlas la mayoría debe aprobar en la app.
 -- semilla_fichas está vacía si la semilla ya existía: no inserta nada.
 WITH otorgados AS (
   INSERT INTO consentimientos (id_usuario, id_ficha, version_texto)
-  SELECT u.id, f.id_ficha, '2026-12-v2'
+  SELECT u.id, f.id_ficha, '2026-12-v3'
   FROM semilla_fichas sf
   JOIN vitrina_fichas f ON f.id_ficha = sf.id_ficha AND NOT f.es_historico
   JOIN project_members pm ON pm.id_proyecto = f.id_proyecto

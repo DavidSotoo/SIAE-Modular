@@ -87,7 +87,6 @@ describe('Quién ve "revocó"', () => {
     const { nombre: _n, es_lider: _l, ...resto } = a1;
     const { nombre: _n2, es_lider: _l2, ...restoA2 } = a2VistoPorA1;
     expect(resto).toEqual(restoA2);
-    // (El texto del aviso sí dice "revocar": aquí se revisa lo de las personas.)
     expect(JSON.stringify(companero.integrantes)).not.toMatch(/revoc/i);
   });
 
@@ -111,14 +110,19 @@ describe('Quién ve "revocó"', () => {
       res.body as {
         id_ficha: number;
         integrantes: Record<string, unknown>[];
-        consentimiento_completo: boolean;
+        aprobacion: Record<string, unknown>;
       }[]
     ).find((f) => f.id_ficha === idFicha)!;
     expect(ficha.integrantes).toEqual([
       { nombre: 'TEST-Alumno A1', estado: 'pendiente', vigente: false },
       { nombre: 'TEST-Alumno A2', estado: 'aceptado', vigente: true },
     ]);
-    expect(ficha.consentimiento_completo).toBe(false);
+    expect(ficha.aprobacion).toEqual({
+      aprobadas: 1,
+      integrantes: 2,
+      necesarias: 2,
+      suficiente: false,
+    });
     expect(JSON.stringify(ficha)).not.toMatch(/revoc/i);
   });
 
@@ -158,7 +162,7 @@ describe('Aceptar por HTTP', () => {
     expect(res.body).toMatchObject({
       code: 'FICHA_CAMBIO_AL_ACEPTAR',
       error:
-        'La ficha o el aviso de consentimiento cambió mientras lo revisabas. Revísalo de nuevo antes de aceptar.',
+        'La ficha o el aviso cambió mientras lo revisabas. Revísalo de nuevo antes de aprobar.',
     });
     const eventos = await pool.query(`SELECT 1 FROM consentimiento_eventos WHERE id_ficha = $1`, [
       idFicha,

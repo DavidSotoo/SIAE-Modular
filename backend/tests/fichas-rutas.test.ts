@@ -127,7 +127,7 @@ afterAll(async () => {
 });
 
 describe('Flujo por HTTP', () => {
-  it('enviar sin consentimiento completo responde 409 con los nombres que faltan, sin correos', async () => {
+  it('enviar sin la mayoría responde 409 con el avance, sin nombres ni correos', async () => {
     expect((await aceptarPorHttp(alumno1)).status).toBe(200);
     const res = await request(app)
       .post('/api/vitrina/mi-ficha/enviar')
@@ -135,15 +135,22 @@ describe('Flujo por HTTP', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({
       code: 'CONSENTIMIENTO_INCOMPLETO',
-      faltan: ['TEST-Alumno A2'],
+      error: 'Faltan aprobaciones del equipo: van 1 de 2 y se necesitan 2.',
+      aprobacion: { aprobadas: 1, integrantes: 2, necesarias: 2, suficiente: false },
     });
-    expect(JSON.stringify(res.body)).not.toMatch(/@/);
+    expect(JSON.stringify(res.body)).not.toMatch(/@|TEST-/);
   });
 
-  it('con todo el equipo, el mentor asignado aprueba', async () => {
+  it('con la mayoría, el mentor asignado aprueba', async () => {
     const c = await aceptarPorHttp(alumno2);
     expect(c.status).toBe(200);
-    expect(c.body.consentimiento_completo).toBe(true);
+    expect(c.body.aprobacion).toEqual({
+      aprobadas: 2,
+      integrantes: 2,
+      necesarias: 2,
+      suficiente: true,
+    });
+    expect(c.body).not.toHaveProperty('consentimiento_completo');
     const env = await request(app)
       .post('/api/vitrina/mi-ficha/enviar')
       .set(...bearer(alumno1));
@@ -175,12 +182,23 @@ describe('Flujo por HTTP', () => {
   });
 });
 
+describe('El equipo ya no retira la ficha directamente', () => {
+  it('POST /vitrina/mi-ficha/retirar no existe (404) y no cambia nada', async () => {
+    const res = await request(app)
+      .post('/api/vitrina/mi-ficha/retirar')
+      .set(...bearer(alumno1))
+      .send({ motivo: 'Ya no la queremos' });
+    expect(res.status).toBe(404);
+    const publica = await request(app).get(`/api/public/fichas/${slugPublicada}`);
+    expect(publica.status).toBe(200);
+  });
+});
+
 describe('RBAC de fichas', () => {
   const rutasAlumno: Array<[string, string]> = [
     ['get', '/api/vitrina/mi-ficha'],
     ['put', '/api/vitrina/mi-ficha'],
     ['post', '/api/vitrina/mi-ficha/enviar'],
-    ['post', '/api/vitrina/mi-ficha/retirar'],
     ['post', '/api/vitrina/mi-ficha/consentimiento'],
     ['delete', '/api/vitrina/mi-ficha/consentimiento'],
   ];

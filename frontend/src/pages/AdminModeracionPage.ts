@@ -1,8 +1,7 @@
-// #/admin/moderacion — cola de fotos pendientes, retiradas y con retiro
-// solicitado. La coordinacion aprueba o rechaza las pendientes; restaura o
-// rechaza las retiradas (las que alguien pidio quitar); y decide las
-// solicitudes que el freno global no aplico al instante (la foto sigue
-// visible): retirarla o mantenerla. Rechazar borra el archivo del almacenamiento.
+// #/admin/moderacion — cola de fotos de eventos y fichas. La coordinacion
+// aprueba o rechaza las pendientes, busca y retira las aprobadas (por ejemplo,
+// cuando alguien pide que se quite una) y restaura o rechaza las retiradas.
+// Rechazar borra el archivo del almacenamiento.
 import { colaModeracion, moderarFoto } from '../services/vitrina.service.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { Modal } from '../components/Modal.js';
@@ -10,22 +9,33 @@ import { showToast } from '../components/Toast.js';
 import { skeletonTarjetas } from '../components/Skeleton.js';
 import { escapeHtml, safeUrl } from '../utils/escapeHtml.js';
 import { formatearFechaHora } from '../utils/fechas.js';
-import type { AccionModeracion, FiltroModeracion, MediaModeracion } from '../types/vitrina.js';
+import type { AccionModeracion, EstadoMedia, MediaModeracion } from '../types/vitrina.js';
 
-type Pestana = Extract<FiltroModeracion, 'pendiente' | 'retirada' | 'retiro_solicitado'>;
+type Pestana = Extract<EstadoMedia, 'pendiente' | 'aprobada' | 'retirada'>;
 
 const PESTANAS: Record<Pestana, { etiqueta: string; vacio: string }> = {
   pendiente: { etiqueta: 'Pendientes', vacio: 'No hay fotos pendientes de revisar.' },
-  retirada: { etiqueta: 'Retiradas', vacio: 'No hay fotos retiradas por revisar.' },
-  retiro_solicitado: {
-    etiqueta: 'Retiro solicitado',
-    vacio: 'No hay solicitudes de retiro en espera.',
-  },
+  aprobada: { etiqueta: 'Aprobadas', vacio: 'No hay fotos aprobadas.' },
+  retirada: { etiqueta: 'Retiradas', vacio: 'No hay fotos retiradas.' },
 };
+
+/** Sin acentos ni mayúsculas, para buscar. */
+const normalizar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+
+/** Lo que se puede buscar de una foto: descripción, crédito, evento o proyecto, y quién la subió. */
+const textoDeFoto = (f: MediaModeracion) =>
+  normalizar(
+    [f.texto_alt, f.credito, f.evento_titulo, f.ficha_nombre, f.subido_por_nombre].join(' '),
+  );
 
 export class AdminModeracionPage {
   private pestana: Pestana = 'pendiente';
   private fotos: MediaModeracion[] = [];
+  private busqueda = '';
 
   constructor(private container: HTMLElement) {}
 
@@ -34,10 +44,9 @@ export class AdminModeracionPage {
     this.container.innerHTML = `
       <div class="section-header">
         <h1>Moderación de fotos</h1>
-        <p>Revisa las fotos pendientes y las que alguien pidió retirar. Una foto retirada ya no se ve en el
-        sitio público; puedes restaurarla o rechazarla. En “Retiro solicitado” están las solicitudes
-        que llegaron cuando un evento recibió muchas en poco tiempo: esas fotos siguen visibles hasta que
-        decidas.</p>
+        <p>Revisa las fotos pendientes de eventos y proyectos. Si alguien pide que se quite una foto,
+        búscala en Aprobadas y retírala: deja de verse en el sitio público. En Retiradas puedes restaurarla
+        o rechazarla.</p>
       </div>
       <div class="tabs" role="tablist" aria-label="Cola de moderación">
         ${ids
@@ -111,12 +120,53 @@ export class AdminModeracionPage {
       return;
     }
 
-    panel.innerHTML = `<ul class="moderacion" role="list">${this.fotos.map((f) => this.tarjeta(f)).join('')}</ul>`;
-    panel.querySelectorAll<HTMLButtonElement>('[data-accion]').forEach((b) =>
+    // Las aprobadas pueden ser muchas: se buscan aquí mismo, sin otra petición.
+    panel.innerHTML = `
+      ${
+        pestana === 'aprobada'
+          ? `<div class="form-group moderacion__buscar">
+               <label class="form-label" for="buscar-foto">Buscar foto</label>
+               <input id="buscar-foto" type="search" class="form-control" autocomplete="off"
+                      aria-describedby="buscar-foto-ayuda" value="${escapeHtml(this.busqueda)}" />
+               <span class="form-hint" id="buscar-foto-ayuda">Por descripción, evento, proyecto, crédito o quién la subió.</span>
+             </div>
+             <p class="text-muted" id="buscar-foto-total" role="status"></p>`
+          : ''
+      }
+      <div data-lista></div>`;
+    panel.querySelector<HTMLInputElement>('#buscar-foto')?.addEventListener('input', (e) => {
+      this.busqueda = (e.currentTarget as HTMLInputElement).value;
+      this.pintarLista(panel);
+    });
+    this.pintarLista(panel);
+  }
+
+  /** Pinta las tarjetas; en Aprobadas, solo las que coinciden con la búsqueda. */
+  private pintarLista(panel: HTMLElement): void {
+    const buscando = this.pestana === 'aprobada';
+    const palabras = buscando ? normalizar(this.busqueda).split(/\s+/).filter(Boolean) : [];
+    const visibles = this.fotos.filter((f) => {
+      const texto = textoDeFoto(f);
+      return palabras.every((p) => texto.includes(p));
+    });
+    const total = panel.querySelector('#buscar-foto-total');
+    if (total) {
+      total.textContent = `${visibles.length} de ${this.fotos.length} ${this.fotos.length === 1 ? 'foto' : 'fotos'}`;
+    }
+    const lista = panel.querySelector('[data-lista]') as HTMLElement;
+    lista.innerHTML =
+      visibles.length === 0
+        ? `<div class="state-empty">
+             <span class="material-symbols-outlined" aria-hidden="true">search_off</span>
+             <div class="state-empty__msg">Ninguna foto coincide con tu búsqueda.</div>
+           </div>`
+        : `<ul class="moderacion" role="list">${visibles.map((f) => this.tarjeta(f)).join('')}</ul>`;
+    lista.querySelectorAll<HTMLButtonElement>('[data-accion]').forEach((b) =>
       b.addEventListener('click', () => {
         const foto = this.fotos.find((f) => f.id_media === Number(b.dataset.id))!;
         const accion = b.dataset.accion as AccionModeracion;
         if (accion === 'rechazar') this.confirmarRechazo(foto);
+        else if (accion === 'retirar') this.confirmarRetiro(foto);
         else void this.aplicar(foto, accion);
       }),
     );
@@ -133,19 +183,14 @@ export class AdminModeracionPage {
         ? `Ficha: ${escapeHtml(f.ficha_nombre)}`
         : '—';
     const esRetirada = f.estado === 'retirada';
-    const enEspera = f.estado === 'aprobada' && !!f.retiro_solicitado_en;
-    const conMotivo = esRetirada || enEspera;
-    const botones = enEspera
-      ? `
+    const botones =
+      f.estado === 'aprobada'
+        ? `
             <button type="button" class="btn btn--danger btn--sm" data-accion="retirar" data-id="${f.id_media}">
               <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>
               Retirar<span class="sr-only">: ${alt}</span>
-            </button>
-            <button type="button" class="btn btn--ghost btn--sm" data-accion="mantener" data-id="${f.id_media}">
-              <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
-              Mantener visible<span class="sr-only">: ${alt}</span>
             </button>`
-      : `
+        : `
             <button type="button" class="btn btn--primary btn--sm" data-accion="aprobar" data-id="${f.id_media}">
               <span class="material-symbols-outlined" aria-hidden="true">${esRetirada ? 'restore' : 'check'}</span>
               ${esRetirada ? 'Restaurar' : 'Aprobar'}<span class="sr-only">: ${alt}</span>
@@ -162,9 +207,9 @@ export class AdminModeracionPage {
           <dl class="moderacion__meta">
             <div><dt>${f.id_ficha ? 'Proyecto' : 'Evento'}</dt><dd>${evento}</dd></div>
             <div><dt>Subida por</dt><dd>${escapeHtml(f.subido_por_nombre ?? '—')}</dd></div>
-            <div><dt>Fecha</dt><dd>${formatearFechaHora(conMotivo && f.fecha_retiro ? f.fecha_retiro : f.created_at)}</dd></div>
+            <div><dt>Fecha</dt><dd>${formatearFechaHora(esRetirada && f.fecha_retiro ? f.fecha_retiro : f.created_at)}</dd></div>
             ${
-              conMotivo
+              esRetirada
                 ? `<div class="moderacion__motivo"><dt>Motivo del retiro</dt><dd>${escapeHtml(f.motivo_retiro ?? 'Sin motivo')}</dd></div>`
                 : ''
             }
@@ -176,22 +221,46 @@ export class AdminModeracionPage {
   }
 
   private confirmarRechazo(f: MediaModeracion): void {
+    this.confirmar(f, 'rechazar', {
+      titulo: 'Rechazar foto',
+      boton: 'Rechazar y borrar',
+      texto: 'La foto se <strong>borra del almacenamiento</strong> y no se puede recuperar.',
+      etiqueta: 'Comentario interno (opcional)',
+    });
+  }
+
+  private confirmarRetiro(f: MediaModeracion): void {
+    this.confirmar(f, 'retirar', {
+      titulo: 'Retirar foto',
+      boton: 'Retirar foto',
+      texto:
+        'La foto <strong>deja de verse en el sitio público de inmediato</strong>. La encuentras en Retiradas, donde puedes restaurarla o rechazarla.',
+      etiqueta: 'Motivo (opcional, solo lo ve la coordinación)',
+    });
+  }
+
+  private confirmar(
+    f: MediaModeracion,
+    accion: AccionModeracion,
+    t: { titulo: string; boton: string; texto: string; etiqueta: string },
+  ): void {
     const modal = new Modal({
-      id: 'modal-rechazo',
-      title: 'Rechazar foto',
-      confirmLabel: 'Rechazar y borrar',
+      id: `modal-${accion}-foto`,
+      title: t.titulo,
+      confirmLabel: t.boton,
       confirmClass: 'btn--danger',
       contentHtml: `
-        <p>La foto se <strong>borra del almacenamiento</strong> y no se puede recuperar.</p>
+        <p>${t.texto}</p>
+        <p class="text-muted">${escapeHtml(f.texto_alt)}</p>
         <div class="form-group">
-          <label class="form-label" for="rechazo-comentario">Comentario interno (opcional)</label>
-          <textarea id="rechazo-comentario" class="form-control" rows="2" maxlength="1000"></textarea>
+          <label class="form-label" for="moderacion-comentario">${t.etiqueta}</label>
+          <textarea id="moderacion-comentario" class="form-control" rows="2" maxlength="1000"></textarea>
         </div>`,
       onConfirm: async (m) => {
-        const comentario = (m.bodyEl.querySelector('#rechazo-comentario') as HTMLTextAreaElement)
+        const comentario = (m.bodyEl.querySelector('#moderacion-comentario') as HTMLTextAreaElement)
           .value;
         m.setLoading(true);
-        const ok = await this.aplicar(f, 'rechazar', comentario);
+        const ok = await this.aplicar(f, accion, comentario);
         if (ok) {
           m.close();
           m.destroy();
@@ -214,7 +283,6 @@ export class AdminModeracionPage {
         aprobar: f.estado === 'retirada' ? 'Foto restaurada.' : 'Foto aprobada.',
         rechazar: 'Foto rechazada y borrada.',
         retirar: 'Foto retirada.',
-        mantener: 'Solicitud desestimada: la foto sigue visible.',
       };
       showToast(mensajes[accion], { type: 'success' });
       await this.cargar();

@@ -1,13 +1,8 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import pool from '../src/config/db.js';
-import { limpiarSolicitudesDeRetiro, solicitarRetiro } from '../src/services/media.service.js';
-import {
-  LIMITE_RETIROS_POR_EVENTO,
-  activarLimitesRetiro,
-  hashDeIp,
-} from '../src/services/retiroLimites.service.js';
+import { limpiarSolicitudesDeRetiro } from '../src/services/media.service.js';
 import {
   CODES,
   PNG_1X1,
@@ -292,36 +287,53 @@ describe('Rutas publicas: no exponen nada que no deban', () => {
     );
   });
 
-  it('solicitar retiro sin sesion oculta la foto de inmediato', async () => {
-    const otra = await subirFotoHttp(publicado.id_evento, 'Público en la feria');
-    const res = await request(app)
-      .post(`/api/media/${otra.id_media}/solicitar-retiro`)
-      .send({ motivo: 'Aparezco en la foto' });
-    expect(res.status).toBe(202);
-
-    const detalle = await request(app).get(`/api/public/eventos/${publicado.slug}`);
-    const ids = (detalle.body.fotos as { id_media: number }[]).map((f) => f.id_media);
-    expect(ids).not.toContain(otra.id_media);
-
-    // Aparece en la cola de retiradas de la coordinacion, con su motivo.
-    const cola = await request(app)
-      .get('/api/admin/media?estado=retirada')
-      .set('Authorization', `Bearer ${admin}`);
-    const fila = (cola.body as { id_media: number; motivo_retiro: string }[]).find(
-      (f) => f.id_media === otra.id_media,
-    );
-    expect(fila?.motivo_retiro).toBe('Solicitud de retiro: Aparezco en la foto');
-
-    // Y la coordinacion la restaura.
-    await request(app)
-      .patch(`/api/admin/media/${otra.id_media}`)
-      .set('Authorization', `Bearer ${admin}`)
-      .send({ accion: 'aprobar' })
-      .expect(200);
+  it('la solicitud publica de retiro ya no existe: 404 con o sin sesion, y la foto sigue igual', async () => {
+    const ruta = `/api/media/${aprobada.id_media}/solicitar-retiro`;
+    await request(app).post(ruta).send({ motivo: 'Aparezco en la foto' }).expect(404);
+    await request(app).post(ruta).set('Authorization', `Bearer ${admin}`).send({}).expect(404);
+    expect(await fotosVisibles(publicado.slug)).toContain(aprobada.id_media);
   });
 
-  it('solicitar retiro de una foto no visible responde 404', async () => {
-    await request(app).post(`/api/media/${noVisibles[0]}/solicitar-retiro`).send({}).expect(404);
+  it('la coordinacion encuentra una aprobada, la retira (con motivo) y la restaura', async () => {
+    const otra = await subirFotoHttp(publicado.id_evento, 'Público en la feria');
+    const cola = async (estado: string) => {
+      const res = await request(app)
+        .get(`/api/admin/media?estado=${estado}`)
+        .set('Authorization', `Bearer ${admin}`);
+      expect(res.status).toBe(200);
+      return res.body as { id_media: number; motivo_retiro: string | null; created_at: string }[];
+    };
+    const decidir = (cuerpo: object) =>
+      request(app)
+        .patch(`/api/admin/media/${otra.id_media}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send(cuerpo);
+
+    const aprobadas = await cola('aprobada');
+    expect(aprobadas.map((f) => f.id_media)).toContain(otra.id_media);
+    // De la mas nueva a la mas antigua.
+    const fechas = aprobadas.map((f) => Date.parse(f.created_at));
+    expect(fechas).toEqual([...fechas].sort((a, b) => b - a));
+
+    await decidir({ accion: 'retirar', comentario: 'Lo pidió quien aparece' }).expect(200);
+    expect(await fotosVisibles(publicado.slug)).not.toContain(otra.id_media);
+    const fila = (await cola('retirada')).find((f) => f.id_media === otra.id_media);
+    expect(fila?.motivo_retiro).toBe('Lo pidió quien aparece');
+
+    await decidir({ accion: 'aprobar' }).expect(200);
+    expect(await fotosVisibles(publicado.slug)).toContain(otra.id_media);
+  });
+
+  it('ya no hay cola "retiro_solicitado" ni accion "mantener" (400)', async () => {
+    await request(app)
+      .get('/api/admin/media?estado=retiro_solicitado')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(400);
+    await request(app)
+      .patch(`/api/admin/media/${aprobada.id_media}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ accion: 'mantener' })
+      .expect(400);
   });
 
   it('la foto subida se sirve desde el proveedor falso', async () => {
@@ -333,156 +345,22 @@ describe('Rutas publicas: no exponen nada que no deban', () => {
   });
 });
 
-// ─── Limites de retiro en Postgres ─────────────────────────────────────────
-// Con NODE_ENV=test los limites vienen apagados; aqui se encienden. El conteo
-// vive en la base (retiro_solicitudes), no en memoria: es el mismo para todas
-// las instancias sin servidor de Vercel.
-
-/** IPs que usan estas pruebas: la de supertest (loopback) y unas ficticias. */
-const IPS_LOOPBACK = ['::ffff:127.0.0.1', '127.0.0.1', '::1'];
-const ipFicticia = (n: number) => `203.0.113.${n}`;
-const IPS_DE_PRUEBA = [...IPS_LOOPBACK, ...Array.from({ length: 20 }, (_, i) => ipFicticia(i + 1))];
-
-async function borrarSolicitudesDePrueba() {
-  await pool.query(`DELETE FROM retiro_solicitudes WHERE ip_hash = ANY($1)`, [
-    IPS_DE_PRUEBA.map((ip) => hashDeIp(ip)),
-  ]);
-}
-
 async function fotosVisibles(slug: string): Promise<number[]> {
   const res = await request(app).get(`/api/public/eventos/${slug}`);
   expect(res.status).toBe(200);
   return (res.body.fotos as { id_media: number }[]).map((f) => f.id_media);
 }
 
-describe('Limites de solicitudes de retiro (Postgres, encendidos en esta prueba)', () => {
-  beforeAll(() => activarLimitesRetiro(true));
+// La opcion publica ya no existe, pero lo que quede en la tabla (hash de IP)
+// se sigue borrando a las 24 h, como se prometio.
+describe('Restos de las solicitudes publicas de retiro', () => {
+  const HASHES = ['a1'.repeat(32), 'b2'.repeat(32)];
   afterAll(async () => {
-    activarLimitesRetiro(false);
-    await borrarSolicitudesDePrueba();
-  });
-  beforeEach(borrarSolicitudesDePrueba);
-
-  it('por IP: la sexta solicitud en 15 minutos responde 429 y no oculta la foto', async () => {
-    // Fotos repartidas en dos eventos para no tocar el freno por evento.
-    const a = await crearEvento('TEST-Limite IP A', true);
-    const b = await crearEvento('TEST-Limite IP B', true);
-    const fotos = [];
-    for (let i = 0; i < 3; i++) fotos.push(await subirFotoHttp(a.id_evento, `Foto A${i}`));
-    for (let i = 0; i < 3; i++) fotos.push(await subirFotoHttp(b.id_evento, `Foto B${i}`));
-
-    for (const f of fotos.slice(0, 5)) {
-      const res = await request(app).post(`/api/media/${f.id_media}/solicitar-retiro`).send({});
-      expect(res.status).toBe(202);
-      expect(res.body.resultado).toBe('oculta');
-    }
-    const sexta = fotos[5];
-    const res = await request(app).post(`/api/media/${sexta.id_media}/solicitar-retiro`).send({});
-    expect(res.status).toBe(429);
-    expect(res.body.code).toBe('RATE_LIMITED');
-    expect(await fotosVisibles(b.slug)).toContain(sexta.id_media);
-
-    // El conteo esta en la base, con la IP en hash: nunca la IP en claro.
-    const filas = await pool.query<{ ip_hash: string }>(
-      `SELECT ip_hash FROM retiro_solicitudes WHERE id_media = ANY($1)`,
-      [fotos.map((f) => f.id_media)],
-    );
-    expect(filas.rows).toHaveLength(5);
-    for (const f of filas.rows) {
-      expect(f.ip_hash).toMatch(/^[0-9a-f]{64}$/);
-      expect(f.ip_hash).not.toContain('127');
-    }
-
-    // Otra IP no esta limitada por las solicitudes de esta.
-    await expect(solicitarRetiro(sexta.id_media, null, null, ipFicticia(1))).resolves.toBe(
-      'oculta',
-    );
-  });
-
-  it('por IP: las solicitudes sobre fotos no visibles (404) tambien cuentan', async () => {
-    const ev = await crearEvento('TEST-Limite IP 404', true);
-    const foto = await subirFotoHttp(ev.id_evento, 'Foto visible');
-    for (let i = 0; i < 5; i++) {
-      await request(app).post('/api/media/999999999/solicitar-retiro').send({}).expect(404);
-    }
-    await request(app).post(`/api/media/${foto.id_media}/solicitar-retiro`).send({}).expect(429);
-  });
-
-  it('freno por evento: desde la sexta solicitud en una hora, la foto sigue visible y queda como "retiro solicitado"', async () => {
-    const ev = await crearEvento('TEST-Freno global', true);
-    const fotos = [];
-    for (let i = 0; i <= LIMITE_RETIROS_POR_EVENTO + 1; i++) {
-      fotos.push(await subirFotoHttp(ev.id_evento, `Foto del freno ${i}`));
-    }
-
-    // Cinco IPs distintas: cada una oculta su foto al instante.
-    for (let i = 0; i < LIMITE_RETIROS_POR_EVENTO; i++) {
-      expect(await solicitarRetiro(fotos[i].id_media, `Motivo ${i}`, null, ipFicticia(i + 1))).toBe(
-        'oculta',
-      );
-    }
-
-    // La sexta (otra IP, por HTTP): se acepta pero la foto NO se oculta.
-    const sexta = fotos[LIMITE_RETIROS_POR_EVENTO];
-    const res = await request(app)
-      .post(`/api/media/${sexta.id_media}/solicitar-retiro`)
-      .send({ motivo: 'Soy yo' });
-    expect(res.status).toBe(202);
-    expect(res.body.resultado).toBe('en_revision');
-    expect(res.body.message).toMatch(/sigue visible/);
-    const visibles = await fotosVisibles(ev.slug);
-    expect(visibles).toContain(sexta.id_media);
-
-    // Y la septima, tambien frenada.
-    const septima = fotos[LIMITE_RETIROS_POR_EVENTO + 1];
-    expect(await solicitarRetiro(septima.id_media, null, null, ipFicticia(15))).toBe('en_revision');
-
-    // La coordinacion las ve en su propia cola, con el motivo.
-    const cola = await request(app)
-      .get('/api/admin/media?estado=retiro_solicitado')
-      .set('Authorization', `Bearer ${admin}`);
-    expect(cola.status).toBe(200);
-    const filas = cola.body as { id_media: number; estado: string; motivo_retiro: string }[];
-    const fila = filas.find((f) => f.id_media === sexta.id_media);
-    expect(fila).toMatchObject({
-      estado: 'aprobada',
-      motivo_retiro: 'Solicitud de retiro: Soy yo',
-    });
-    expect(filas.map((f) => f.id_media)).toContain(septima.id_media);
-
-    // Decide: mantener una (sigue visible, sale de la cola) y retirar la otra.
-    await request(app)
-      .patch(`/api/admin/media/${sexta.id_media}`)
-      .set('Authorization', `Bearer ${admin}`)
-      .send({ accion: 'mantener' })
-      .expect(200);
-    await request(app)
-      .patch(`/api/admin/media/${septima.id_media}`)
-      .set('Authorization', `Bearer ${admin}`)
-      .send({ accion: 'retirar' })
-      .expect(200);
-
-    const despues = await fotosVisibles(ev.slug);
-    expect(despues).toContain(sexta.id_media);
-    expect(despues).not.toContain(septima.id_media);
-    const colaDespues = await request(app)
-      .get('/api/admin/media?estado=retiro_solicitado')
-      .set('Authorization', `Bearer ${admin}`);
-    const ids = (colaDespues.body as { id_media: number }[]).map((f) => f.id_media);
-    expect(ids).not.toContain(sexta.id_media);
-    expect(ids).not.toContain(septima.id_media);
-
-    // "mantener" sin solicitud pendiente es un conflicto.
-    await request(app)
-      .patch(`/api/admin/media/${sexta.id_media}`)
-      .set('Authorization', `Bearer ${admin}`)
-      .send({ accion: 'mantener' })
-      .expect(409);
+    await pool.query(`DELETE FROM retiro_solicitudes WHERE ip_hash = ANY($1)`, [HASHES]);
   });
 
   it('la limpieza borra las solicitudes de mas de 24 h y conserva las recientes', async () => {
-    const vieja = hashDeIp(ipFicticia(20));
-    const reciente = hashDeIp(ipFicticia(19));
+    const [vieja, reciente] = HASHES;
     await pool.query(
       `INSERT INTO retiro_solicitudes (ip_hash, id_media, id_evento, fecha)
        VALUES ($1, 1, NULL, now() - interval '25 hours'), ($2, 1, NULL, now() - interval '23 hours')`,

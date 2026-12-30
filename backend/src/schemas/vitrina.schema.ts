@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { idEntero } from './common.schema.js';
 import { TIPOS_EVENTO } from '../models/evento.model.js';
-import { FILTROS_MODERACION, TIPOS_MEDIA } from '../models/media.model.js';
+import { ESTADOS_MEDIA, TIPOS_MEDIA } from '../models/media.model.js';
 import { FORMATO_CICLO, MENSAJE_CICLO } from '../services/vitrinaValidacion.service.js';
 
 /**
  * Igual que project.schema.ts: aqui solo forma y tamanos defensivos. Las
  * reglas de negocio (formato del ciclo, fin >= inicio, texto alternativo
- * obligatorio, 10 MB, motivo de 500 caracteres...) viven en los services.
+ * obligatorio, 10 MB...) viven en los services.
  */
 
 export const paramsIdEvento = z.object({ id: idEntero });
@@ -63,11 +63,11 @@ export const eventosPublicosQuery = z.object({
 });
 
 export const moderacionQuery = z.object({
-  estado: z.enum(FILTROS_MODERACION).optional(),
+  estado: z.enum(ESTADOS_MEDIA).optional(),
 });
 
 export const moderarBody = z.object({
-  accion: z.enum(['aprobar', 'rechazar', 'retirar', 'mantener']),
+  accion: z.enum(['aprobar', 'rechazar', 'retirar']),
   comentario: z.string().max(1000).nullish(),
 });
 
@@ -89,10 +89,6 @@ export const registrarMediaBody = z.object({
   public_id: z.string().min(1).max(300),
   texto_alt: z.string().max(2000),
   credito: z.string().max(1000).nullish(),
-});
-
-export const solicitarRetiroBody = z.object({
-  motivo: z.string().max(5000).nullish(),
 });
 
 // ─── Fichas (Fase 2) ───────────────────────────────────────────────────────

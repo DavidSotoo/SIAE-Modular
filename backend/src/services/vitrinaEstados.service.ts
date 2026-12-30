@@ -18,7 +18,7 @@ export const TRANSICIONES_EVENTO: Record<EstadoEvento, readonly EstadoEvento[]> 
 };
 
 /**
- * Fotos. 'retirada' es la que alguien pidio quitar (o quito la coordinacion):
+ * Fotos. 'retirada' es la que quito la coordinacion:
  * deja de verse al instante y la coordinacion decide si la restaura
  * (-> aprobada) o la rechaza. Una rechazada se borra del proveedor.
  */
@@ -31,10 +31,10 @@ export const TRANSICIONES_MEDIA: Record<EstadoMedia, readonly EstadoMedia[]> = {
 
 /**
  * Fichas de proyecto (Fase 2).
- *   borrador -> en_revision: el equipo la envia (con consentimiento completo).
+ *   borrador -> en_revision: el equipo la envia (con la mayoria de sus aprobaciones).
  *   en_revision -> publicada | rechazada: el mentor asignado o la coordinacion.
- *   en_revision | publicada -> borrador: un integrante revoca su consentimiento.
- *   * -> retirada: el equipo o la coordinacion la quitan del sitio publico.
+ *   en_revision | publicada -> borrador: el equipo pierde la mayoria.
+ *   * -> retirada: la coordinacion la quita del sitio publico.
  *   retirada -> borrador: el equipo la retoma (necesita aprobarse otra vez).
  *   retirada -> publicada: solo historicos, los restaura la coordinacion.
  */

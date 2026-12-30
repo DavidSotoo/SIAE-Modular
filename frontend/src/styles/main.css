@@ -2460,12 +2460,6 @@ html:not(.iconos-listos) .material-symbols-outlined {
 .lightbox__nav--next {
   right: var(--sp-4);
 }
-.retiro__vista {
-  display: block;
-  max-height: calc(var(--sp-16) * 2.5);
-  margin: var(--sp-3) 0;
-  border-radius: var(--radius);
-}
 
 /* ─── Coordinacion: eventos y fotos ── */
 .section-header--con-accion {
@@ -3213,7 +3207,7 @@ html:not(.iconos-listos) .material-symbols-outlined {
   align-items: center;
   gap: var(--sp-2);
 }
-/* Tras guardar: "Aceptar esta versión" junto a Guardar (#36). */
+/* Tras guardar: "Aprobar esta versión" junto a Guardar (#36). */
 .mi-vitrina__oferta {
   margin-top: var(--sp-3);
 }

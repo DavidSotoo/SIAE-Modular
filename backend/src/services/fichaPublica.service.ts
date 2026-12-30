@@ -97,8 +97,8 @@ function separarNombres(texto: string | null): string[] {
 }
 
 /**
- * Nombres visibles. Ficha de equipo: todos consintieron y el mentor aprobó,
- * así que se muestran. Histórico: solo si la coordinación lo cargó con nombres.
+ * Nombres visibles. Ficha de equipo: todos los integrantes actuales, hayan
+ * aprobado o no (lo dice el aviso v3); basta la mayoría para publicarla. Histórico: solo si la coordinación lo cargó con nombres.
  */
 async function nombresVisibles(
   f: FichaPublicaRow,

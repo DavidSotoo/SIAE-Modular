@@ -1,8 +1,8 @@
-// Consentimiento por contenido (#36), con axe, en escritorio y a 390 px:
-// A y B aceptan → A edita → no se puede enviar → ambos aceptan → se envía →
-// el mentor aprueba. En medio: la oferta de "Aceptar esta versión" al
-// guardar, no se acepta con cambios sin guardar, la explicación del
-// consentimiento desactualizado y el 409 cuando la ficha cambia mientras se lee.
+// Aprobación por contenido (#36), con axe, en escritorio y a 390 px. Equipo de
+// dos: la mayoría son los dos. A y B aprueban → A edita → no se puede enviar →
+// ambos aprueban → se envía → el mentor da el visto bueno. En medio: la oferta
+// de "Aprobar esta versión" al guardar, no se aprueba con cambios sin guardar,
+// la explicación de la aprobación desactualizada y el 409 cuando la ficha cambia mientras se lee.
 // Cada vuelta deja la ficha publicada; la siguiente la retira primero.
 import { E2E, VITRINA_E2E, type ClaveUsuario } from './entorno.js';
 import { test, expect, esperarCarga, sesionDe } from './fixtures.js';
@@ -12,7 +12,7 @@ const NOMBRE = VITRINA_E2E.contenido.ficha.nombre;
 const A = 'E2E-Inés Contenido';
 const B = 'E2E-Jorge Contenido';
 const MENSAJE_409 =
-  'La ficha o el aviso de consentimiento cambió mientras lo revisabas. Revísalo de nuevo antes de aceptar.';
+  'La ficha o el aviso cambió mientras lo revisabas. Revísalo de nuevo antes de aprobar.';
 
 async function api(
   clave: ClaveUsuario,
@@ -77,13 +77,12 @@ async function abrirMiVitrina(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Mi vitrina' })).toBeVisible();
 }
 
-const consentimiento = (page: Page) =>
-  page.getByRole('region', { name: 'Consentimiento del equipo' });
+const consentimiento = (page: Page) => page.getByRole('region', { name: 'Aprobación del equipo' });
 
-/** El renglón de un integrante en la lista de consentimientos. */
+/** El renglón de un integrante en la lista de aprobaciones. */
 const renglon = (page: Page, nombre: string) =>
   consentimiento(page)
-    .getByRole('list', { name: 'Consentimiento de cada integrante' })
+    .getByRole('list', { name: 'Aprobación de cada integrante' })
     .getByRole('listitem')
     .filter({ hasText: nombre });
 
@@ -91,12 +90,12 @@ for (const vista of [
   { nombre: 'escritorio', viewport: { width: 1280, height: 900 } },
   { nombre: '390 px', viewport: { width: 390, height: 844 } },
 ] as const) {
-  test.describe(`Consentimiento por contenido (${vista.nombre})`, () => {
+  test.describe(`Aprobación por contenido (${vista.nombre})`, () => {
     test.describe.configure({ mode: 'serial' });
     test.use({ viewport: vista.viewport });
     const marca = vista.nombre === 'escritorio' ? 'E' : 'C';
 
-    test('A guarda la ficha y acepta esa versión ahí mismo', async ({
+    test('A guarda la ficha y aprueba esa versión ahí mismo', async ({
       page,
       iniciarSesion,
       auditarAccesibilidad,
@@ -127,32 +126,32 @@ for (const vista of [
       await editor.getByRole('button', { name: 'Guardar' }).click();
       await expect(page.getByText('Ficha guardada.')).toBeVisible();
 
-      // Guardar no acepta por nadie: se ofrece aceptar ahí mismo, con el foco.
+      // Guardar no aprueba por nadie: se ofrece aprobar ahí mismo, con el foco.
       const oferta = page.locator('#oferta-aceptar');
       await expect(oferta).toBeFocused();
-      await expect(oferta).toContainText('Tu consentimiento no cubre esta versión todavía.');
+      await expect(oferta).toContainText('Tu aprobación no cubre esta versión todavía.');
       await auditarAccesibilidad();
-      await oferta.getByRole('button', { name: 'Aceptar esta versión' }).click();
-      await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
-      await expect(renglon(page, A)).toContainText('Aceptó esta versión');
+      await oferta.getByRole('button', { name: 'Aprobar esta versión' }).click();
+      await expect(page.getByText('Aprobaste la ficha.')).toBeVisible();
+      await expect(renglon(page, A)).toContainText('Aprobó esta versión');
       // En la primera vuelta B no ha respondido; en la segunda (o en un
-      // reintento del CI) aceptó la versión de la vuelta anterior.
-      await expect(renglon(page, B)).toContainText(/No ha aceptado|Aceptó una versión anterior/);
+      // reintento del CI) aprobó la versión de la vuelta anterior.
+      await expect(renglon(page, B)).toContainText(/No ha aprobado|Aprobó una versión anterior/);
       if (vista.nombre === '390 px') await sinDesbordeHorizontal(page);
     });
 
-    test('B acepta la misma versión', async ({ page, iniciarSesion }) => {
+    test('B aprueba la misma versión', async ({ page, iniciarSesion }) => {
       await iniciarSesion('companeroContenido');
       await abrirMiVitrina(page);
-      await expect(renglon(page, A)).toContainText('Aceptó esta versión');
+      await expect(renglon(page, A)).toContainText('Aprobó esta versión');
       await consentimiento(page)
-        .getByRole('button', { name: /^(Acepto que se publique|Aceptar esta versión)$/ })
+        .getByRole('button', { name: /^(Aprobar la ficha|Aprobar esta versión)$/ })
         .click();
-      await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
-      await expect(renglon(page, B)).toContainText('Aceptó esta versión');
+      await expect(page.getByText('Aprobaste la ficha.')).toBeVisible();
+      await expect(renglon(page, B)).toContainText('Aprobó esta versión');
     });
 
-    test('A edita: con cambios sin guardar no se acepta, y ya no se puede enviar', async ({
+    test('A edita: con cambios sin guardar no se aprueba, y ya no se puede enviar', async ({
       page,
       iniciarSesion,
       auditarAccesibilidad,
@@ -165,28 +164,28 @@ for (const vista of [
       await expect(page.getByText('Ficha guardada.')).toBeVisible();
 
       // Editar invalida a todos, también a quien edita.
-      await expect(renglon(page, A)).toContainText('Aceptó una versión anterior');
-      await expect(renglon(page, B)).toContainText('Aceptó una versión anterior');
+      await expect(renglon(page, A)).toContainText('Aprobó una versión anterior');
+      await expect(renglon(page, B)).toContainText('Aprobó una versión anterior');
       const enviar = page.getByRole('button', { name: 'Enviar a revisión' });
       await expect(enviar).toBeDisabled();
       await expect(enviar).toHaveAccessibleDescription(
-        `Para enviarla falta el consentimiento de: ${A} (tú) y ${B}.`,
+        '0 de 2 aprobaciones; faltan 2 para poder enviarla.',
       );
 
-      // Con un cambio sin guardar no se puede aceptar: primero se guarda.
+      // Con un cambio sin guardar no se puede aprobar: primero se guarda.
       await editor.getByLabel('Resumen').fill(`Reserva de cubículos (${marca}2, sin guardar).`);
-      const aceptar = consentimiento(page).getByRole('button', { name: 'Aceptar esta versión' });
+      const aceptar = consentimiento(page).getByRole('button', { name: 'Aprobar esta versión' });
       await expect(aceptar).toBeDisabled();
       await expect(aceptar).toHaveAccessibleDescription(/Tienes cambios sin guardar/);
       await expect(page.locator('#oferta-aceptar').getByRole('button')).toBeDisabled();
       await auditarAccesibilidad();
-      // Al deshacer el cambio, se puede otra vez (no se acepta aquí: lo hace al final).
+      // Al deshacer el cambio, se puede otra vez (no se aprueba aquí: lo hace al final).
       await editor.getByLabel('Resumen').fill(`Reserva de cubículos en línea (${marca}2).`);
       await expect(aceptar).toBeEnabled();
       if (vista.nombre === '390 px') await sinDesbordeHorizontal(page);
     });
 
-    test('B ve por qué; si la ficha cambia mientras lee, el 409 recarga y no acepta solo', async ({
+    test('B ve por qué; si la ficha cambia mientras lee, el 409 recarga y no aprueba solo', async ({
       page,
       iniciarSesion,
       auditarAccesibilidad,
@@ -194,42 +193,40 @@ for (const vista of [
       await iniciarSesion('companeroContenido');
       await abrirMiVitrina(page);
       const explicacion = page.locator('#explicacion-consentimiento');
+      await expect(explicacion).toContainText('Tu aprobación ya no corresponde a esta versión.');
       await expect(explicacion).toContainText(
-        'Tu consentimiento ya no corresponde a esta versión.',
-      );
-      await expect(explicacion).toContainText(
-        'Desde que aceptaste, cambió el contenido de la ficha.',
+        'Desde que la aprobaste, cambió el contenido de la ficha.',
       );
       await auditarAccesibilidad();
 
       // A cambia la ficha mientras B la lee.
       const nuevo = `Reserva de cubículos en línea (${marca}3).`;
       await editarPorApi(nuevo);
-      await consentimiento(page).getByRole('button', { name: 'Aceptar esta versión' }).click();
+      await consentimiento(page).getByRole('button', { name: 'Aprobar esta versión' }).click();
       // Se anuncia (contenedor de avisos con aria-live) y se recarga el contenido.
       await expect(page.getByRole('alert').filter({ hasText: MENSAJE_409 })).toBeVisible();
       await expect(
         page.getByRole('region', { name: 'Contenido de la ficha' }).getByLabel('Resumen'),
       ).toHaveValue(nuevo);
       await expect(page.locator('#titulo-consentimiento')).toBeFocused();
-      // No se aceptó solo.
-      await expect(renglon(page, B)).toContainText('Aceptó una versión anterior');
+      // No se aprobó solo.
+      await expect(renglon(page, B)).toContainText('Aprobó una versión anterior');
 
-      await consentimiento(page).getByRole('button', { name: 'Aceptar esta versión' }).click();
-      await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
-      await expect(renglon(page, B)).toContainText('Aceptó esta versión');
+      await consentimiento(page).getByRole('button', { name: 'Aprobar esta versión' }).click();
+      await expect(page.getByText('Aprobaste la ficha.')).toBeVisible();
+      await expect(renglon(page, B)).toContainText('Aprobó esta versión');
       if (vista.nombre === '390 px') await sinDesbordeHorizontal(page);
     });
 
-    test('A acepta esta versión y la envía a revisión', async ({
+    test('A aprueba esta versión y la envía a revisión', async ({
       page,
       iniciarSesion,
       auditarAccesibilidad,
     }) => {
       await iniciarSesion('alumnaContenido');
       await abrirMiVitrina(page);
-      await consentimiento(page).getByRole('button', { name: 'Aceptar esta versión' }).click();
-      await expect(page.getByText('Diste tu consentimiento.')).toBeVisible();
+      await consentimiento(page).getByRole('button', { name: 'Aprobar esta versión' }).click();
+      await expect(page.getByText('Aprobaste la ficha.')).toBeVisible();
       const enviar = page.getByRole('button', { name: 'Enviar a revisión' });
       await expect(enviar).toBeEnabled();
       await enviar.click();
@@ -238,7 +235,7 @@ for (const vista of [
       await auditarAccesibilidad();
     });
 
-    test('el mentor ve los dos consentimientos vigentes y la aprueba', async ({
+    test('el mentor ve las dos aprobaciones vigentes y la publica', async ({
       page,
       iniciarSesion,
       auditarAccesibilidad,
@@ -253,7 +250,7 @@ for (const vista of [
       for (const nombre of [A, B]) {
         await expect(
           tarjeta.locator('.consentimientos__item').filter({ hasText: nombre }),
-        ).toContainText('Aceptó esta versión');
+        ).toContainText('Aprobó esta versión');
       }
       await auditarAccesibilidad();
       await tarjeta.getByRole('button', { name: /^Aprobar/ }).click();

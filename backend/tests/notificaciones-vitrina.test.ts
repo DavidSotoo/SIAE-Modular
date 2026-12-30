@@ -11,7 +11,6 @@ import {
   guardarMiFicha,
   quitarConsentimiento,
   rechazarFicha,
-  retirarMiFicha,
 } from '../src/services/ficha.service.js';
 import { emitirFirma, registrarFoto } from '../src/services/media.service.js';
 import {
@@ -195,9 +194,9 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     expect(quienes(filas)).toEqual([CODES.A2, CODES.A3]);
     const [a] = filas;
     expect(a.enlace).toBe('#/mi-vitrina');
-    expect(a.cuerpo).toContain('aviso versión 2026-12-v2');
-    expect(a.cuerpo).toContain('nombre completo, el contenido de la ficha y las fotos');
-    expect(a.cuerpo).toContain('Puedes no aceptar');
+    expect(a.cuerpo).toContain('aviso versión 2026-12-v3');
+    expect(a.cuerpo).toContain('nombres completos de todos los integrantes, aunque alguien no');
+    expect(a.cuerpo).toContain('basta con la mayoría del equipo');
     expect(a.cuerpo.endsWith('…')).toBe(false); // cabe completo en 500
     expect(a.correo_estado).toBe('pendiente');
   });
@@ -254,8 +253,8 @@ describe('#7 ficha_consentimiento_pendiente', () => {
     const filas = await avisos('ficha_consentimiento_pendiente');
     expect(quienes(filas)).toEqual([CODES.A2, CODES.A4]);
     const de = (c: string) => filas.find((f) => f.id_usuario === id(c))!;
-    expect(de(CODES.A2).titulo).toBe('La ficha cambió desde que la aceptaste');
-    expect(de(CODES.A4).titulo).toBe('Cambió el aviso de consentimiento de tu ficha');
+    expect(de(CODES.A2).titulo).toBe('La ficha cambió desde que la aprobaste');
+    expect(de(CODES.A4).titulo).toBe('Cambió el aviso para publicar tu ficha');
   });
 
   it('aceptar o revocar deja como "superado" su propio #7 pendiente, no el de los demás', async () => {
@@ -334,13 +333,14 @@ describe('#8 ficha_en_revision', () => {
 // ─── #9 publicada ──────────────────────────────────────────────────────────
 
 describe('#9 ficha_publicada', () => {
-  it('avisa a los integrantes (no al mentor que aprueba) con el enlace público y cómo retirarla', async () => {
+  it('avisa a los integrantes (no al mentor que aprueba) con el enlace público y cómo quitarla', async () => {
     const { slug } = await fichaPublicada();
     const filas = await avisos('ficha_publicada');
     expect(quienes(filas)).toEqual([CODES.A1, CODES.A2, CODES.A3]);
     expect(filas[0].enlace).toBe(`/vitrina/proyectos/${slug}`);
-    expect(filas[0].cuerpo).toContain('«Retirar ficha»');
-    expect(filas[0].cuerpo).toContain('Mi vitrina');
+    expect(filas[0].cuerpo).toContain('nombres completos de todos los integrantes');
+    expect(filas[0].cuerpo).toContain('entren a Mi vitrina y retiren aprobaciones');
+    expect(filas[0].cuerpo).toContain('cuando se pierde la mayoría');
   });
 
   it('también si aprueba la coordinación', async () => {
@@ -415,9 +415,19 @@ describe('#10 ficha_cambios', () => {
 
 // ─── #11 revocada ──────────────────────────────────────────────────────────
 
-describe('#11 ficha_revocada', () => {
+describe('#11 ficha_revocada (se perdió la mayoría)', () => {
+  it('si queda la mayoría no hay aviso, ni auditoría, ni cambio de estado', async () => {
+    const { idFicha } = await fichaPublicada();
+    await quitarConsentimiento(id(CODES.A3));
+    expect(await estadoDe(idFicha)).toBe('publicada');
+    expect(await avisos('ficha_revocada')).toEqual([]);
+    // El #9 pendiente sigue vigente.
+    for (const f of await avisos('ficha_publicada')) expect(f.correo_estado).toBe('pendiente');
+  });
+
   it('desde publicada: al resto del equipo y al mentor, solo en la app, sin decir quién', async () => {
     await fichaPublicada();
+    await quitarConsentimiento(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A2));
     const filas = await avisos('ficha_revocada');
     expect(quienes(filas)).toEqual([CODES.A1, CODES.A3, CODES.M1]);
@@ -425,19 +435,24 @@ describe('#11 ficha_revocada', () => {
       expect(f.correo_id).toBeNull();
       expect(`${f.titulo} ${f.cuerpo}`).not.toContain('A2');
       expect(`${f.titulo} ${f.cuerpo}`).not.toContain('TEST-Alumno');
-      expect(f.cuerpo).toContain('Un integrante retiró su consentimiento');
+      expect(f.cuerpo).toContain(
+        f.id_usuario === id(CODES.M1)
+          ? 'ya no tiene la mayoría de aprobaciones'
+          : 'Un integrante retiró su aprobación',
+      );
       expect(f.cuerpo).toContain('ya no es pública');
     }
     const enlaces = Object.fromEntries(filas.map((f) => [f.id_usuario, f.enlace]));
     expect(enlaces[id(CODES.A1)]).toBe('#/mi-vitrina');
     expect(enlaces[id(CODES.M1)]).toBe('#/revisiones-vitrina');
     expect(filas.find((f) => f.id_usuario === id(CODES.M1))!.cuerpo).toContain(
-      'ya no aparece en tus revisiones',
+      'no aparecerá en tus revisiones',
     );
   });
 
   it('desde en revisión también avisa', async () => {
     await fichaEnRevision();
+    await quitarConsentimiento(id(CODES.A2));
     await quitarConsentimiento(id(CODES.A3));
     const filas = await avisos('ficha_revocada');
     expect(quienes(filas)).toEqual([CODES.A1, CODES.A2, CODES.M1]);
@@ -448,6 +463,7 @@ describe('#11 ficha_revocada', () => {
     const { idFicha } = await fichaEnRevision();
     await rechazarFicha(idFicha, mentor(), 'Corrige el resumen.');
     await quitarConsentimiento(id(CODES.A2));
+    await quitarConsentimiento(id(CODES.A3));
     expect(await estadoDe(idFicha)).toBe('rechazada');
     expect(await avisos('ficha_revocada')).toEqual([]);
   });
@@ -470,12 +486,6 @@ describe('#12 ficha_retirada', () => {
     await accionCoordinacion(idFicha, 'retirar', null, admin());
     const [f] = await avisos('ficha_retirada');
     expect(f.cuerpo).not.toContain('Motivo');
-  });
-
-  it('si la retira el propio equipo, no hay aviso', async () => {
-    await fichaPublicada();
-    await retirarMiFicha(id(CODES.A1), 'Ya no queremos que se vea.');
-    expect(await avisos('ficha_retirada')).toEqual([]);
   });
 });
 
@@ -588,18 +598,13 @@ describe('Correos "superados" (omitido, motivo superado)', () => {
     for (const f of await unico('ficha_cambios')) expect(f.correo_motivo).toBe('superado');
   });
 
-  it('revocar desde publicada: el #9 queda superado', async () => {
+  it('perder la mayoría desde publicada: el #9 queda superado', async () => {
     await fichaPublicada();
+    await quitarConsentimiento(id(CODES.A3));
     await quitarConsentimiento(id(CODES.A2));
     for (const f of await unico('ficha_publicada')) {
       expect(f).toMatchObject({ correo_estado: 'omitido', correo_motivo: 'superado' });
     }
-  });
-
-  it('retirar por el equipo: el #9 queda superado', async () => {
-    await fichaPublicada();
-    await retirarMiFicha(id(CODES.A1));
-    for (const f of await unico('ficha_publicada')) expect(f.correo_motivo).toBe('superado');
   });
 
   it('retirar por la coordinación: el #9 queda superado y el #12 nuevo, pendiente', async () => {
@@ -691,13 +696,14 @@ describe('Transacciones', () => {
     expect(await avisos('ficha_en_revision')).toEqual([]);
   });
 
-  it('aprobar y revocar al mismo tiempo: los avisos no contradicen el estado final', async () => {
+  it('aprobar y perder la mayoría al mismo tiempo: los avisos no contradicen el estado final', async () => {
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       ({ ids } = await sembrarUsuarios());
       await pool.query(
         `UPDATE users SET email = codigo_cucei || '@prueba.invalid' WHERE codigo_cucei LIKE '99%'`,
       );
       const { idFicha } = await fichaEnRevision();
+      await quitarConsentimiento(id(CODES.A3)); // quedan 2 de 3: justo la mayoría
       const [ap, rv] = await Promise.allSettled([
         aprobarFicha(idFicha, mentor()),
         quitarConsentimiento(id(CODES.A2)),
@@ -716,7 +722,7 @@ describe('Transacciones', () => {
         );
         for (const p of publicada) expect(p.correo_estado).toBe('omitido');
       } else {
-        // Revocó primero: aprobar falla (consentimiento incompleto) y no hay #9.
+        // Revocó primero: aprobar falla (sin mayoría) y no hay #9.
         expect(publicada).toEqual([]);
       }
     }
@@ -775,7 +781,7 @@ describe('#7 con el consentimiento por contenido (#36)', () => {
     await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Cambio de las 11.' }));
     let filas = de(await avisos('ficha_consentimiento_pendiente'), CODES.A2);
     expect(filas).toHaveLength(2);
-    expect(filas[1].titulo).toBe('La ficha cambió desde que la aceptaste');
+    expect(filas[1].titulo).toBe('La ficha cambió desde que la aprobaste');
     expect(filas[1].llave).toMatch(/:d2026-12-21:c\d+:u\d+$/);
     // El de las 9:00 quedó superado al aceptar; el nuevo sale.
     expect(filas[0].correo_motivo).toBe('superado');
@@ -827,12 +833,12 @@ describe('#7 con el consentimiento por contenido (#36)', () => {
     await subir(completa.ficha!.id_ficha, id(CODES.A2));
     const nuevos = (await avisos('ficha_consentimiento_pendiente')).slice(antes);
     expect(quienes(nuevos)).toEqual([CODES.A1, CODES.A3]);
-    for (const f of nuevos) expect(f.titulo).toBe('La ficha cambió desde que la aceptaste');
+    for (const f of nuevos) expect(f.titulo).toBe('La ficha cambió desde que la aprobaste');
     // Sus correos se programan después del commit de la foto.
     expect(programados.flat()).toEqual(expect.arrayContaining(nuevos.map((f) => f.correo_id)));
   });
 
-  it('con un nombre de 200 caracteres, los tres textos caben en 500 y nunca se corta "Puedes no aceptar"', async () => {
+  it('con un nombre de 200 caracteres, los tres textos caben en 500 y nunca se corta qué se publica', async () => {
     const nombre = `TEST-${'Sistema integral de monitoreo '.repeat(7)}`.slice(0, 200);
     expect(nombre).toHaveLength(200);
     await equipo();
@@ -847,17 +853,19 @@ describe('#7 con el consentimiento por contenido (#36)', () => {
     const titulos = new Set(filas.map((f) => f.titulo));
     expect(titulos).toEqual(
       new Set([
-        'Tu equipo espera tu respuesta para publicar su ficha',
-        'La ficha cambió desde que la aceptaste',
-        'Cambió el aviso de consentimiento de tu ficha',
+        'Tu equipo espera tu respuesta sobre su ficha',
+        'La ficha cambió desde que la aprobaste',
+        'Cambió el aviso para publicar tu ficha',
       ]),
     );
     const frase =
-      'Puedes no aceptar: sin el consentimiento de todo el equipo la ficha no se envía a revisión.';
+      'mostrará los nombres completos de todos los integrantes, aunque alguien no la apruebe; ' +
+      'basta con la mayoría del equipo. No se publica tu correo ni tu código de alumno. Si el ' +
+      'contenido cambia, se aprueba otra vez.';
     for (const f of filas) {
       expect(f.cuerpo.length).toBeLessThanOrEqual(MAX_CUERPO);
       expect(f.cuerpo).toContain(frase);
-      expect(f.cuerpo).toContain('2026-12-v2');
+      expect(f.cuerpo).toContain('2026-12-v3');
       expect(f.cuerpo).toContain('…»'); // el nombre sí se recortó
     }
   });
@@ -875,20 +883,22 @@ describe('#7 con el consentimiento por contenido (#36)', () => {
     expect(enRevision[enRevision.length - 1].correo_estado).toBe('pendiente');
   });
 
-  it('retirar la ficha (equipo o coordinación) deja superados los #7 pendientes', async () => {
+  it('retirar la ficha (coordinación) deja superados los #7 pendientes, también al retomarla', async () => {
     await equipo();
     const mia = await guardarMiFicha(id(CODES.A1), await fichaCompleta());
     for (const f of await avisos('ficha_consentimiento_pendiente')) {
       expect(f.correo_estado).toBe('pendiente');
     }
-    await retirarMiFicha(id(CODES.A1));
+    await accionCoordinacion(mia.ficha!.id_ficha, 'retirar', null, admin());
     for (const f of await avisos('ficha_consentimiento_pendiente')) {
       expect(f.correo_motivo).toBe('superado');
     }
 
-    // Retomada (vuelve a borrador) con otro resumen: #7 nuevos; los retira la coordinación.
+    // Retomada (vuelve a borrador) con otro resumen: #7 nuevos; se retira otra vez.
+    // Mañana, no una fecha fija: el primer guardado usa el reloj real y el #7
+    // tiene límite diario, así que debe ser otro día se corra cuando se corra.
     vi.useFakeTimers({ toFake: ['Date'] });
-    horaMx('2026-12-30T09:00:00');
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     await guardarMiFicha(id(CODES.A1), await fichaCompleta({ resumen: 'Retomada.' }));
     const pendientes = (await avisos('ficha_consentimiento_pendiente')).filter(
       (f) => f.correo_estado === 'pendiente',

@@ -37,10 +37,17 @@ export const USUARIOS = {
   alumnaAvisos: { codigo: '980000005', nombre: 'E2E-Alma Avisos', rol: 'alumno' },
   companeroAvisos: { codigo: '980000006', nombre: 'E2E-Bruno Avisos', rol: 'alumno' },
   mentorAvisos: { codigo: '980000102', nombre: 'E2E-Marta Mentora Avisos', rol: 'mentor' },
-  // Equipo del consentimiento por contenido (#36), con su propio mentor.
+  // Equipo de la aprobación por contenido (#36), con su propio mentor.
   alumnaContenido: { codigo: '980000007', nombre: 'E2E-Inés Contenido', rol: 'alumno' },
   companeroContenido: { codigo: '980000008', nombre: 'E2E-Jorge Contenido', rol: 'alumno' },
   mentorContenido: { codigo: '980000103', nombre: 'E2E-Nora Mentora Contenido', rol: 'mentor' },
+  // Equipo de tres para la mayoría (aprobacion-mayoria.spec.ts), con su propio
+  // mentor y una persona invitada que todavía no se une.
+  alumnaMayoria: { codigo: '980000009', nombre: 'E2E-Lía Mayoría', rol: 'alumno' },
+  companeroMayoria: { codigo: '980000010', nombre: 'E2E-Mateo Mayoría', rol: 'alumno' },
+  terceraMayoria: { codigo: '980000011', nombre: 'E2E-Olga Mayoría', rol: 'alumno' },
+  invitadoMayoria: { codigo: '980000012', nombre: 'E2E-Quique Invitado', rol: 'alumno' },
+  mentorMayoria: { codigo: '980000104', nombre: 'E2E-Pablo Mentor Mayoría', rol: 'mentor' },
 } as const;
 
 export type ClaveUsuario = keyof typeof USUARIOS;
@@ -60,6 +67,7 @@ export const ARCHIVO_SESIONES = 'e2e/.sesiones.json';
 export const EVENTOS_E2E = {
   pasado: { slug: 'e2e-feria-pasada', titulo: 'E2E-Feria pasada' },
   proximo: { slug: 'e2e-demo-day-proximo', titulo: 'E2E-Demo day próximo' },
+  /** Un taller con una sola foto, que la coordinación retira en vitrina.spec.ts. */
   retiro: { slug: 'e2e-galeria-para-retiro', titulo: 'E2E-Galería para retiro' },
 } as const;
 
@@ -80,10 +88,15 @@ export const VITRINA_E2E = {
       slug: 'e2e-bitacora-de-avisos-del-laboratorio',
     },
   },
-  /** Equipo del consentimiento por contenido (consentimiento-contenido.spec.ts). */
+  /** Equipo de la aprobación por contenido (consentimiento-contenido.spec.ts). */
   contenido: {
     proyecto: { titulo: 'E2E-Proyecto consentimiento por contenido', folio: 'E2E-V003' },
     ficha: { nombre: 'E2E-Reservas de cubículos de estudio' },
+  },
+  /** Equipo de tres (aprobacion-mayoria.spec.ts). */
+  mayoria: {
+    proyecto: { titulo: 'E2E-Proyecto aprobación por mayoría', folio: 'E2E-V004' },
+    ficha: { nombre: 'E2E-Huerto con riego automático', slug: 'e2e-huerto-con-riego-automatico' },
   },
   /** La ficha que el equipo crea y publica durante la prueba. */
   ficha: {
@@ -93,4 +106,4 @@ export const VITRINA_E2E = {
 } as const;
 
 /** Motivo de retiro sembrado con HTML, para comprobar que se escapa. */
-export const MOTIVO_RETIRO_E2E = 'Solicitud de retiro: <b>soy yo</b> en la foto';
+export const MOTIVO_RETIRO_E2E = 'Lo pidió por correo: <b>soy yo</b> en la foto';

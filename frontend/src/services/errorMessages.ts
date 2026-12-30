@@ -30,7 +30,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   EVENTO_ARCHIVADO: 'El evento está archivado y ya no se puede modificar.',
   TRANSICION_INVALIDA:
     'Esa acción ya no aplica: alguien más cambió el estado. Actualiza la página.',
-  SIN_SOLICITUD: 'Esa solicitud de retiro ya se resolvió. Actualiza la página.',
   FORMATO_NO_PERMITIDO: 'Solo se permiten fotos JPG, PNG o WebP.',
   ARCHIVO_DEMASIADO_GRANDE: 'La foto no puede pesar más de 10 MB.',
   TEXTO_ALT_REQUERIDO: 'Describe la foto en el texto alternativo (máximo 300 caracteres).',
@@ -39,7 +38,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   CICLO_INVALIDO: 'El ciclo debe tener el formato 2026A o 2026B.',
   FECHAS_INVERTIDAS: 'La fecha de fin no puede ser anterior al inicio.',
   PORTADA_INVALIDA: 'La portada debe ser una foto aprobada de este evento.',
-  MOTIVO_DEMASIADO_LARGO: 'El motivo no puede pasar de 500 caracteres.',
   RATE_LIMITED: 'Demasiadas solicitudes. Espera unos minutos e inténtalo de nuevo.',
 
   // Genéricos HTTP
@@ -51,12 +49,13 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 /**
  * Codigos cuyo mensaje del servidor ya es el que hay que mostrar: viene en
- * español y trae el detalle (quiénes faltan por consentir, qué campos faltan,
+ * español y trae el detalle (cuántas aprobaciones faltan, qué campos faltan,
  * el límite de fotos de un evento o de una ficha...).
  */
 const MENSAJE_DEL_SERVIDOR = new Set([
   'VALIDATION_ERROR',
   'LIMITE_FOTOS',
+  'CONFIRMAR_NOMBRE_EN_FICHA',
   'CONSENTIMIENTO_INCOMPLETO',
   'FICHA_INCOMPLETA',
   'FICHA_NO_EDITABLE',

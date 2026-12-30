@@ -3,8 +3,11 @@
 // moderacion y el procesamiento de fotos en el navegador.
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
-import { E2E, EVENTOS_E2E, MOTIVO_RETIRO_E2E } from './entorno.js';
+import { E2E, EVENTOS_E2E, MOTIVO_RETIRO_E2E, VITRINA_E2E } from './entorno.js';
 import { test, expect, esperarCarga } from './fixtures.js';
+
+const CONTACTO_RETIRO =
+  'Para pedir que se quite una foto, acude a la coordinación de proyectos modulares.';
 
 test.describe('visitante sin sesion', () => {
   test('ve la lista, abre un evento y navega la galeria con el teclado', async ({ page }) => {
@@ -62,20 +65,24 @@ test.describe('visitante sin sesion', () => {
     await expect(miniaturas.first()).toBeFocused();
   });
 
-  test('puede solicitar el retiro de una foto y deja de verse', async ({ page }) => {
-    await page.goto(`/eventos/${EVENTOS_E2E.retiro.slug}`);
-    await expect(page.locator('.galeria__abrir')).toHaveCount(1);
-
-    await page.getByRole('button', { name: /Solicitar retiro de la foto 1/ }).click();
-    const modal = page.getByRole('dialog', { name: 'Solicitar retiro de la foto' });
-    await expect(modal).toBeVisible();
-    await modal.getByLabel('Motivo (opcional)').fill('Aparezco en la foto y no di permiso');
-    await modal.getByRole('button', { name: 'Ocultar foto' }).click();
-
-    await expect(page.getByText('La foto se ocultó')).toBeVisible();
+  test('no puede retirar fotos: la página dice a quién acudir', async ({ page }) => {
+    for (const ruta of [
+      `/eventos/${EVENTOS_E2E.pasado.slug}`,
+      `/vitrina/proyectos/${VITRINA_E2E.historico.slug}`,
+    ]) {
+      await page.goto(ruta);
+      await expect(page.getByText(CONTACTO_RETIRO)).toBeVisible();
+      await expect(page.getByRole('button', { name: /retiro/i })).toHaveCount(0);
+      await page.locator('.galeria__abrir').first().click();
+      const visor = page.getByRole('dialog');
+      await expect(visor).toBeVisible();
+      await expect(visor.getByRole('button', { name: /retiro/i })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    // Sin fotos, la línea no aparece.
+    await page.goto(`/eventos/${EVENTOS_E2E.proximo.slug}`);
     await expect(page.getByText('Este evento todavía no tiene fotos publicadas.')).toBeVisible();
-    await page.reload();
-    await expect(page.getByText('Este evento todavía no tiene fotos publicadas.')).toBeVisible();
+    await expect(page.getByText(CONTACTO_RETIRO)).toHaveCount(0);
   });
 
   test('un evento que no existe muestra su estado de no encontrado', async ({ page }) => {
@@ -94,6 +101,8 @@ test.describe('visitante sin sesion', () => {
 test.describe('coordinacion', () => {
   test('crea un evento, lo publica y sube una foto', async ({ page, iniciarSesion }) => {
     const titulo = `E2E-Presentaciones finales ${Date.now()}`;
+    // Relativo a hoy: el formulario solo acepta del año pasado a dos años adelante.
+    const anio = new Date().getFullYear();
     await iniciarSesion('admin');
     await page.goto('/#/admin/eventos');
     await esperarCarga(page);
@@ -108,12 +117,12 @@ test.describe('coordinacion', () => {
     await form.getByLabel('Título').fill(titulo);
     await form.getByLabel('Tipo').selectOption('presentacion_final');
     await form.getByLabel('Ciclo').fill('2026B');
-    await form.getByLabel('Inicio').fill('2026-12-15T10:00');
-    await form.getByLabel('Fin').fill('2026-12-15T09:00');
+    await form.getByLabel('Inicio').fill(`${anio}-12-15T10:00`);
+    await form.getByLabel('Fin').fill(`${anio}-12-15T09:00`);
     await form.getByLabel('Lugar').click(); // sale del campo: se muestra el error
     await expect(form.getByText('El fin no puede ser antes del inicio.')).toBeVisible();
     await expect(crear).toBeDisabled();
-    await form.getByLabel('Fin').fill('2026-12-15T13:00');
+    await form.getByLabel('Fin').fill(`${anio}-12-15T13:00`);
     await form.getByLabel('Lugar').fill('Auditorio Matute Remus');
     await expect(crear).toBeEnabled();
     await crear.click();
@@ -184,6 +193,65 @@ test.describe('coordinacion', () => {
     await expect(page.getByText('Foto restaurada.')).toBeVisible();
     await expect(tarjeta).toHaveCount(0);
   });
+
+  for (const foto of [
+    {
+      de: 'un evento',
+      alt: 'Participantes del taller trabajando en equipo',
+      busqueda: 'GALERIA participantes',
+      ruta: `/eventos/${EVENTOS_E2E.retiro.slug}`,
+      ancho: 1280,
+    },
+    {
+      de: 'una ficha',
+      alt: 'Prototipo del brazo clasificador',
+      busqueda: 'robot historico',
+      ruta: `/vitrina/proyectos/${VITRINA_E2E.historico.slug}`,
+      ancho: 390,
+    },
+  ]) {
+    test(`busca una foto aprobada de ${foto.de}, la retira y la restaura (${foto.ancho} px)`, async ({
+      page,
+      iniciarSesion,
+      auditarAccesibilidad,
+    }) => {
+      await page.setViewportSize({ width: foto.ancho, height: 900 });
+      await iniciarSesion('admin');
+      await page.goto('/#/admin/moderacion');
+      await esperarCarga(page);
+      await expect(page.getByRole('tab')).toHaveText([/Pendientes/, /Aprobadas/, /Retiradas/]);
+      await page.getByRole('tab', { name: 'Aprobadas' }).click();
+
+      const buscar = page.getByLabel('Buscar foto');
+      await buscar.fill('zzz no existe');
+      await expect(page.getByText('Ninguna foto coincide con tu búsqueda.')).toBeVisible();
+      await buscar.fill(foto.busqueda); // sin acentos ni mayúsculas
+      const tarjeta = page.locator('.moderacion__item').filter({ hasText: foto.alt });
+      await expect(tarjeta).toHaveCount(1);
+      await expect(page.locator('.moderacion__item')).toHaveCount(1);
+      await auditarAccesibilidad();
+
+      await tarjeta.getByRole('button', { name: /^Retirar/ }).click();
+      const modal = page.getByRole('dialog', { name: 'Retirar foto' });
+      await modal.getByLabel(/^Motivo/).fill('Lo pidió quien aparece');
+      await auditarAccesibilidad();
+      await modal.getByRole('button', { name: 'Retirar foto' }).click();
+      await expect(page.getByText('Foto retirada.')).toBeVisible();
+      await expect(tarjeta).toHaveCount(0);
+
+      await page.goto(foto.ruta);
+      await expect(page.getByText(/todavía no tiene fotos publicadas/)).toBeVisible();
+
+      await page.goto('/#/admin/moderacion');
+      await esperarCarga(page);
+      await page.getByRole('tab', { name: 'Retiradas' }).click();
+      await expect(tarjeta).toContainText('Lo pidió quien aparece');
+      await tarjeta.getByRole('button', { name: /^Restaurar/ }).click();
+      await expect(page.getByText('Foto restaurada.')).toBeVisible();
+      await page.goto(foto.ruta);
+      await expect(page.locator('.galeria__abrir')).toHaveCount(1);
+    });
+  }
 
   test('el menu lateral ofrece Eventos y Moderacion solo a la coordinacion', async ({
     page,
@@ -261,6 +329,8 @@ test.describe('zona horaria del formulario de eventos', () => {
     iniciarSesion,
   }) => {
     const titulo = `E2E-Zona horaria ${Date.now()}`;
+    // Relativo a hoy: el formulario solo acepta del año pasado a dos años adelante.
+    const anio = new Date().getFullYear() + 1;
     await iniciarSesion('admin');
     await page.goto('/#/admin/eventos');
     await esperarCarga(page);
@@ -274,8 +344,8 @@ test.describe('zona horaria del formulario de eventos', () => {
     await form.getByLabel('Título').fill(titulo);
     await form.getByLabel('Tipo').selectOption('feria');
     await form.getByLabel('Ciclo').fill('2027A');
-    await form.getByLabel('Inicio (Hora de Guadalajara)').fill('2027-03-20T10:00');
-    await form.getByLabel('Fin (Hora de Guadalajara)').fill('2027-03-20T13:30');
+    await form.getByLabel('Inicio (Hora de Guadalajara)').fill(`${anio}-03-20T10:00`);
+    await form.getByLabel('Fin (Hora de Guadalajara)').fill(`${anio}-03-20T13:30`);
     await form.getByRole('button', { name: 'Crear borrador' }).click();
     await expect(page.getByText('Evento creado como borrador.')).toBeVisible();
 
@@ -289,8 +359,8 @@ test.describe('zona horaria del formulario de eventos', () => {
         [titulo],
       );
       expect(rows).toHaveLength(1);
-      expect(rows[0].inicio.toISOString()).toBe('2027-03-20T16:00:00.000Z');
-      expect(rows[0].fin.toISOString()).toBe('2027-03-20T19:30:00.000Z');
+      expect(rows[0].inicio.toISOString()).toBe(`${anio}-03-20T16:00:00.000Z`);
+      expect(rows[0].fin.toISOString()).toBe(`${anio}-03-20T19:30:00.000Z`);
     } finally {
       await db.end();
     }
@@ -299,7 +369,9 @@ test.describe('zona horaria del formulario de eventos', () => {
     const fila = page.getByRole('row').filter({ hasText: titulo });
     await fila.getByRole('button', { name: /Editar/ }).click();
     const editar = page.getByRole('dialog', { name: 'Editar evento' });
-    await expect(editar.getByLabel('Inicio (Hora de Guadalajara)')).toHaveValue('2027-03-20T10:00');
-    await expect(editar.getByLabel('Fin (Hora de Guadalajara)')).toHaveValue('2027-03-20T13:30');
+    await expect(editar.getByLabel('Inicio (Hora de Guadalajara)')).toHaveValue(
+      `${anio}-03-20T10:00`,
+    );
+    await expect(editar.getByLabel('Fin (Hora de Guadalajara)')).toHaveValue(`${anio}-03-20T13:30`);
   });
 });

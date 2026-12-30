@@ -87,21 +87,21 @@ async function guardarFicha(): Promise<void> {
 
 /**
  * Deja la ficha lista para enviarse, venga del estado que venga (primera
- * vuelta, segunda vuelta o un reintento del CI): completa y con el
- * consentimiento de los dos. Por API: lo que se prueba aquí son los avisos.
+ * vuelta, segunda vuelta o un reintento del CI): completa y aprobada por los
+ * dos. Por API: lo que se prueba aquí son los avisos.
  */
 async function dejarListaParaEnviar(): Promise<void> {
   const f = await estadoFicha();
   if (!f || f.estado === 'retirada') {
     await guardarFicha();
   } else if (f.estado === 'publicada' || f.estado === 'en_revision') {
-    // Un integrante revoca: la ficha vuelve a borrador.
+    // Un integrante retira su aprobación (equipo de dos, sin mayoría): la ficha vuelve a borrador.
     expect(
       (await api('companeroAvisos', 'DELETE', '/vitrina/mi-ficha/consentimiento')).status,
     ).toBe(200);
   }
   for (const c of ['alumnaAvisos', 'companeroAvisos'] as const) {
-    // Como la página: acepta lo que acaba de ver (referencia de GET mi-ficha, #36).
+    // Como la página: aprueba lo que acaba de ver (referencia de GET mi-ficha, #36).
     const vista = (await api(c, 'GET', '/vitrina/mi-ficha')).body as {
       referencia_contenido: string;
     };

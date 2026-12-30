@@ -1,7 +1,8 @@
 // Limpieza manual de subidas huerfanas de la vitrina: firmas vencidas sin
 // usar (alguien subio a Cloudinary y nunca registro la foto) y registros que
 // fallaron a medias. Borra el archivo en el proveedor y la firma. De paso
-// borra las solicitudes de retiro de mas de 24 h (hash de IP incluido).
+// borra lo que quede de las antiguas solicitudes publicas de retiro (hash de
+// IP incluido): esa opcion ya no existe, asi que la tabla termina vacia.
 //
 // Uso (ver docs/despliegue.md):
 //   cd backend

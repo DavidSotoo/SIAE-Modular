@@ -13,30 +13,13 @@ import {
   insertarFirma,
   insertarMedia,
   listarMediaParaModeracion,
-  marcarRetiroSolicitado,
   type EstadoMedia,
-  type FiltroModeracion,
   type MediaModeracionRow,
   type MediaRow,
   type TipoMedia,
 } from '../models/media.model.js';
 import { insertarAuditoria } from '../models/vitrinaAuditoria.model.js';
-import {
-  bloquearIp,
-  borrarSolicitudesViejas,
-  contarSolicitudesDeEvento,
-  contarSolicitudesDeIp,
-  insertarSolicitud,
-} from '../models/retiroSolicitud.model.js';
-import {
-  LIMITE_RETIROS_POR_EVENTO,
-  LIMITE_RETIROS_POR_IP,
-  RETENCION_SOLICITUDES_HORAS,
-  VENTANA_RETIROS_EVENTO_MIN,
-  VENTANA_RETIROS_IP_MIN,
-  hashDeIp,
-  limitesRetiroActivos,
-} from './retiroLimites.service.js';
+import { borrarSolicitudesViejas } from '../models/retiroSolicitud.model.js';
 import type { Rol } from '../models/user.model.js';
 import { obtenerStorage } from '../storage/index.js';
 import { FORMATOS_PERMITIDOS, MAX_BYTES_FOTO } from '../storage/storageProvider.js';
@@ -50,7 +33,7 @@ import {
 import { avisarFotoPorModerar } from './notificacion.service.js';
 import { programarEnvio } from './correo.service.js';
 import type { FichaRow } from '../models/ficha.model.js';
-import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 
 /** Fotos por evento; cuentan todas menos las rechazadas. */
 export const MAX_FOTOS_POR_EVENTO = 40;
@@ -58,22 +41,22 @@ export const MAX_FOTOS_POR_EVENTO = 40;
 /** Vigencia de una firma de subida. */
 export const VIGENCIA_FIRMA_MS = 15 * 60 * 1000;
 
-export const MAX_MOTIVO_RETIRO = 500;
 const MAX_TEXTO_ALT = 300;
 const MAX_CREDITO = 150;
 
 export const TIPOS_MIME_PERMITIDOS = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
 /**
- * Acciones de moderacion de la coordinacion y el estado al que llevan.
- * "mantener" desestima una solicitud de retiro que no se aplico al instante
- * (freno global): la foto sigue aprobada y la solicitud se cierra.
+ * Los hashes de IP que dejo la antigua solicitud publica de retiro se
+ * prometieron borrar a las 24 h: la limpieza de huerfanas lo sigue haciendo.
  */
+const RETENCION_SOLICITUDES_HORAS = 24;
+
+/** Acciones de moderacion de la coordinacion y el estado al que llevan. */
 export const ACCIONES_MODERACION = {
   aprobar: 'aprobada',
   rechazar: 'rechazada',
   retirar: 'retirada',
-  mantener: 'aprobada',
 } as const satisfies Record<string, EstadoMedia>;
 export type AccionModeracion = keyof typeof ACCIONES_MODERACION;
 
@@ -361,8 +344,8 @@ export async function registrarFoto(
 
 // ─── Moderacion ────────────────────────────────────────────────────────────
 
-export function colaDeModeracion(filtro: FiltroModeracion): Promise<MediaModeracionRow[]> {
-  return listarMediaParaModeracion(filtro);
+export function colaDeModeracion(estado: EstadoMedia): Promise<MediaModeracionRow[]> {
+  return listarMediaParaModeracion(estado);
 }
 
 /**
@@ -379,14 +362,7 @@ export async function moderarFoto(
   const resultado = await withTransaction(async (client) => {
     const foto = await bloquearMedia(idMedia, client);
     if (!foto) throw notFound('Foto no encontrada');
-    if (accion === 'mantener') {
-      // No es una transicion: solo cierra la solicitud pendiente.
-      if (foto.estado !== 'aprobada' || !foto.retiro_solicitado_en) {
-        throw conflict('Esta foto no tiene una solicitud de retiro pendiente', 'SIN_SOLICITUD');
-      }
-    } else {
-      asegurarTransicionMedia(foto.estado, nuevo);
-    }
+    asegurarTransicionMedia(foto.estado, nuevo);
 
     await cambiarEstadoMedia(idMedia, nuevo, client);
     if (nuevo === 'rechazada') await quitarPortadaSiEs(idMedia, client);
@@ -397,11 +373,7 @@ export async function moderarFoto(
         estadoAnterior: foto.estado,
         estadoNuevo: nuevo,
         idUsuario,
-        comentario:
-          (comentario ?? '').trim() ||
-          (accion === 'mantener'
-            ? 'Solicitud de retiro desestimada (la foto sigue visible)'
-            : null),
+        comentario: (comentario ?? '').trim() || null,
       },
       client,
     );
@@ -412,117 +384,6 @@ export async function moderarFoto(
   return { id_media: idMedia, estado: nuevo };
 }
 
-export type ResultadoRetiro = 'oculta' | 'en_revision';
-
-/**
- * Cualquier persona, con o sin sesion, puede pedir que se retire una foto
- * donde aparece. Solo aplica a fotos visibles (aprobadas de eventos
- * publicados); cualquier otra responde 404 para no revelar que existe.
- *
- * Normalmente la foto se oculta al instante (-> retirada) y queda en la cola
- * de la coordinacion. Con los limites activos (ver retiroLimites.service.ts):
- *   - mas de 5 solicitudes de la misma IP en 15 min -> 429;
- *   - si el evento ya recibio 5 solicitudes en la ultima hora, la foto NO se
- *     oculta: queda como "retiro solicitado" (sigue visible) hasta que la
- *     coordinacion decida. Asi un script no puede vaciar una galeria.
- * Todo corre en una transaccion: la IP se serializa con un candado consultivo
- * y el evento con su fila bloqueada, asi los conteos son exactos aun con
- * varias instancias atendiendo a la vez.
- */
-export async function solicitarRetiro(
-  idMedia: number,
-  motivo: string | null | undefined,
-  idUsuario: number | null,
-  ip: string | null = null,
-): Promise<ResultadoRetiro> {
-  const texto = (motivo ?? '').trim();
-  if (texto.length > MAX_MOTIVO_RETIRO) {
-    throw badRequest(
-      `El motivo no puede pasar de ${MAX_MOTIVO_RETIRO} caracteres`,
-      'MOTIVO_DEMASIADO_LARGO',
-    );
-  }
-  const ipHash = limitesRetiroActivos() ? hashDeIp(ip) : null;
-
-  // La transaccion no lanza el 404: una solicitud sobre una foto no visible
-  // tambien cuenta para el limite por IP y debe quedar registrada.
-  const resultado = await withTransaction(
-    async (client): Promise<ResultadoRetiro | 'no_visible'> => {
-      if (ipHash) {
-        await bloquearIp(ipHash, client);
-        const recientes = await contarSolicitudesDeIp(ipHash, VENTANA_RETIROS_IP_MIN, client);
-        if (recientes >= LIMITE_RETIROS_POR_IP) {
-          throw new AppError(
-            'Ya enviaste varias solicitudes de retiro. Intenta de nuevo en unos minutos.',
-            429,
-            'RATE_LIMITED',
-          );
-        }
-      }
-
-      const foto = await bloquearMedia(idMedia, client);
-      if (
-        !foto ||
-        foto.estado !== 'aprobada' ||
-        foto.estado_evento !== 'publicado' ||
-        foto.id_evento === null
-      ) {
-        if (ipHash) await insertarSolicitud(ipHash, idMedia, null, client);
-        return 'no_visible';
-      }
-
-      let frenado = false;
-      if (ipHash) {
-        await bloquearEvento(foto.id_evento, client);
-        const delEvento = await contarSolicitudesDeEvento(
-          foto.id_evento,
-          VENTANA_RETIROS_EVENTO_MIN,
-          client,
-        );
-        frenado = delEvento >= LIMITE_RETIROS_POR_EVENTO;
-        await insertarSolicitud(ipHash, idMedia, foto.id_evento, client);
-      }
-
-      const comentario = texto
-        ? `Solicitud de retiro: ${texto}`
-        : 'Solicitud de retiro (sin motivo)';
-      if (frenado) {
-        await marcarRetiroSolicitado(idMedia, client);
-        await insertarAuditoria(
-          {
-            entidad: 'media',
-            idEntidad: idMedia,
-            estadoAnterior: foto.estado,
-            estadoNuevo: 'retiro_solicitado',
-            idUsuario,
-            comentario,
-          },
-          client,
-        );
-        return 'en_revision';
-      }
-
-      asegurarTransicionMedia(foto.estado, 'retirada');
-      await cambiarEstadoMedia(idMedia, 'retirada', client);
-      await insertarAuditoria(
-        {
-          entidad: 'media',
-          idEntidad: idMedia,
-          estadoAnterior: foto.estado,
-          estadoNuevo: 'retirada',
-          idUsuario,
-          comentario,
-        },
-        client,
-      );
-      return 'oculta';
-    },
-  );
-
-  if (resultado === 'no_visible') throw notFound('Foto no encontrada');
-  return resultado;
-}
-
 // ─── Limpieza ──────────────────────────────────────────────────────────────
 
 export interface ResultadoLimpieza {
@@ -531,7 +392,7 @@ export interface ResultadoLimpieza {
   errores: number;
 }
 
-/** Borra las solicitudes de retiro de mas de 24 h (ya no cuentan para nada). */
+/** Borra las solicitudes de retiro de mas de 24 h (restos de la opcion publica). */
 export function limpiarSolicitudesDeRetiro(): Promise<number> {
   return borrarSolicitudesViejas(RETENCION_SOLICITUDES_HORAS);
 }

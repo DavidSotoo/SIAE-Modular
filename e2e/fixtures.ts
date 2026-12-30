@@ -76,6 +76,17 @@ export const test = base.extend<Fixtures & Opciones>({
 
   auditarAccesibilidad: async ({ page }, use) => {
     await use(async () => {
+      // Espera a que terminen las animaciones de entrada: un diálogo a medio
+      // aparecer tiene otra opacidad y axe mediría un contraste que nadie ve
+      // (fallaba a veces en el CI). Las infinitas (cargando) no se esperan.
+      await page.evaluate(() =>
+        Promise.allSettled(
+          document
+            .getAnimations()
+            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0))
+            .map((a) => a.finished),
+        ),
+      );
       const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
         .analyze();

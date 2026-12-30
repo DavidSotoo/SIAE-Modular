@@ -15,6 +15,13 @@ import {
   type TeamRequest,
   type TeamRequestTipo,
 } from '../models/teamRequest.model.js';
+import {
+  bloquearFichaDeProyecto,
+  obtenerFichaDeProyecto,
+  type FichaRow,
+} from '../models/ficha.model.js';
+import { revisarFichaTrasNuevoIntegrante } from './ficha.service.js';
+import { programarEnvio } from './correo.service.js';
 import { updateEstadoBusqueda } from '../models/student.model.js';
 import { badRequest, notFound, conflict, forbidden } from '../utils/errors.js';
 
@@ -29,6 +36,27 @@ export interface CreateTeamRequestBody {
   codigo_alumno?: string;
   tipo: TeamRequestTipo;
   mensaje?: string | null;
+  /** Ver asegurarSabeQueAparece. Solo aplica a tipo === 'solicitud'. */
+  confirma_nombre_en_ficha?: boolean;
+}
+
+/**
+ * Quien se une debe saber ANTES que su nombre completo aparecerá en la ficha
+ * del equipo, si ya está publicada o en revisión. Sin la confirmación responde
+ * 409 con el aviso; la interfaz lo muestra y repite la petición confirmada.
+ * Lo exige el servidor (y no solo la pantalla) para cubrir también una ficha
+ * que se publicó con la página ya abierta.
+ */
+function asegurarSabeQueAparece(ficha: FichaRow | null, confirma: boolean): void {
+  if (confirma || !ficha) return;
+  const estado = ficha.estado_publicacion;
+  if (estado !== 'publicada' && estado !== 'en_revision') return;
+  throw conflict(
+    estado === 'publicada'
+      ? 'Este equipo ya tiene una ficha pública en la vitrina. Si te unes, tu nombre completo aparecerá en ella, aunque no la apruebes.'
+      : 'Este equipo tiene una ficha en revisión para la vitrina pública. Si te unes, tu nombre completo aparecerá en ella cuando se publique, aunque no la apruebes.',
+    'CONFIRMAR_NOMBRE_EN_FICHA',
+  );
 }
 
 /**
@@ -120,6 +148,13 @@ export async function createTeamRequestService(
     );
   }
 
+  if (body.tipo === 'solicitud') {
+    asegurarSabeQueAparece(
+      await obtenerFichaDeProyecto(id_proyecto),
+      body.confirma_nombre_en_ficha === true,
+    );
+  }
+
   return withTransaction(async (client) => {
     return createTeamRequest(client, {
       id_proyecto,
@@ -166,8 +201,15 @@ export async function getMyTeamRequests(codigo_alumno: string): Promise<TeamRequ
  * En ambos casos el nuevo miembro que se inserta es:
  *   'invitacion' → codigo_alumno_receptor
  *   'solicitud'  → codigo_alumno_emisor
+ *
+ * La ficha de la vitrina del equipo se revisa en la misma transacción: la
+ * mayoría se calcula con el equipo nuevo (revisarFichaTrasNuevoIntegrante).
  */
-export async function acceptTeamRequest(id_solicitud: number, callerCodigo: string): Promise<void> {
+export async function acceptTeamRequest(
+  id_solicitud: number,
+  callerCodigo: string,
+  confirmaNombreEnFicha = false,
+): Promise<void> {
   const solicitud = await findTeamRequestById(id_solicitud);
   if (!solicitud) throw notFound('Solicitud no encontrada');
   if (solicitud.estado !== 'pendiente') {
@@ -197,15 +239,24 @@ export async function acceptTeamRequest(id_solicitud: number, callerCodigo: stri
 
   const nuevoUserId = await findUserIdByCodigo(nuevoCodigo);
   if (!nuevoUserId) throw notFound('Usuario no encontrado');
+  const callerUserId = await findUserIdByCodigo(callerCodigo);
+  if (!callerUserId) throw notFound('Usuario no encontrado');
 
-  await withTransaction(async (client) => {
+  const correos = await withTransaction(async (client) => {
     // Las validaciones de la creación pudieron cambiar desde entonces (otro
     // alumno ocupó el último lugar, o este alumno ya se unió a otro proyecto).
     // Se bloquean el proyecto y el alumno para serializar aceptaciones
     // simultáneas y se vuelve a validar con los datos actuales.
+    //
+    // Orden de bloqueo, el mismo en todos los flujos: proyecto → ficha →
+    // usuarios. Enviar, aprobar o retirar una aprobación bloquean la ficha y
+    // después tocan usuarios (avisos, auditoría): si aquí se bloqueara al
+    // alumno antes que la ficha, podrían esperarse mutuamente. Con la ficha
+    // bloqueada, el mentor nunca publica contando un equipo que está cambiando.
     await client.query('SELECT 1 FROM projects WHERE id_proyecto = $1 FOR UPDATE', [
       solicitud.id_proyecto,
     ]);
+    const ficha = await bloquearFichaDeProyecto(solicitud.id_proyecto, client);
     await client.query('SELECT 1 FROM users WHERE codigo_cucei = $1 FOR UPDATE', [nuevoCodigo]);
 
     if ((await countProjectMembers(solicitud.id_proyecto, client)) >= MAX_MEMBERS) {
@@ -217,6 +268,9 @@ export async function acceptTeamRequest(id_solicitud: number, callerCodigo: stri
     if (await hasActiveProject(nuevoCodigo, client)) {
       throw conflict('El alumno ya tiene un proyecto activo', 'ALUMNO_HAS_PROJECT');
     }
+
+    // En una solicitud, quien se une ya lo confirmó al enviarla.
+    if (solicitud.tipo === 'invitacion') asegurarSabeQueAparece(ficha, confirmaNombreEnFicha);
 
     // 1. Insertar el nuevo miembro correcto
     await insertProjectMember(client, solicitud.id_proyecto, nuevoCodigo);
@@ -236,7 +290,16 @@ export async function acceptTeamRequest(id_solicitud: number, callerCodigo: stri
     if (total >= MAX_MEMBERS) {
       await cancelPendingTeamRequests(client, solicitud.id_proyecto, id_solicitud);
     }
+
+    // 5. La ficha de la vitrina muestra al nuevo integrante y su mayoría cambia
+    if (!ficha) return [];
+    return revisarFichaTrasNuevoIntegrante(
+      ficha,
+      { idNuevo: nuevoUserId, actor: callerUserId },
+      client,
+    );
   });
+  programarEnvio(correos);
 }
 
 /**

@@ -19,7 +19,6 @@ import notificacionRoutes from './routes/notificacion.routes.js';
 import internoRoutes from './routes/interno.routes.js';
 import { iniciarCorreo } from './email/index.js';
 import { obtenerStorage } from './storage/index.js';
-import { salDeIp } from './services/retiroLimites.service.js';
 import { validarJwtSecret } from './config/jwtSecret.js';
 
 // Falla al arrancar en produccion si JWT_SECRET falta, es un valor de ejemplo
@@ -28,8 +27,6 @@ validarJwtSecret();
 // Falla al arrancar (no en la primera subida) si el almacenamiento de fotos
 // esta mal configurado: en produccion exige Cloudinary con sus credenciales.
 obtenerStorage();
-// Igual con la sal del hash de IPs de los retiros: obligatoria en produccion.
-salDeIp();
 // Correo de notificaciones: no arranca en Preview con Gmail (datos reales);
 // en produccion sin Gmail arranca y solo avisa (los correos esperan).
 iniciarCorreo();

@@ -49,7 +49,12 @@ export async function acceptTeamRequestHandler(
     const id_solicitud = parseInt(req.params.id_solicitud, 10);
     if (isNaN(id_solicitud)) throw badRequest('id_solicitud debe ser un número');
 
-    await acceptTeamRequest(id_solicitud, req.user!.codigo_cucei!);
+    const { confirma_nombre_en_ficha } = (req.body ?? {}) as { confirma_nombre_en_ficha?: unknown };
+    await acceptTeamRequest(
+      id_solicitud,
+      req.user!.codigo_cucei!,
+      confirma_nombre_en_ficha === true,
+    );
     res.json({ message: 'Solicitud aceptada' });
   } catch (err) {
     next(err);

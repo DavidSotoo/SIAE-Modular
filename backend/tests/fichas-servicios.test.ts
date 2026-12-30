@@ -14,7 +14,6 @@ import {
   obtenerMiFicha,
   quitarConsentimiento,
   rechazarFicha,
-  retirarMiFicha,
 } from '../src/services/ficha.service.js';
 import {
   buscarFichas,
@@ -170,7 +169,7 @@ describe('Crear y editar la ficha', () => {
 });
 
 describe('Consentimiento y envío a revisión', () => {
-  it('no se puede enviar sin el consentimiento de todo el equipo; responde quién falta', async () => {
+  it('no se puede enviar sin la mayoría; responde cuántas van y cuántas se necesitan, sin nombres', async () => {
     await crearProyecto('TEST-Proyecto ficha', [CODES.A1, CODES.A2, CODES.A3], idM1);
     await guardarMiFicha(ids[CODES.A1], await fichaCompleta());
     await aceptar(ids[CODES.A1]);
@@ -178,10 +177,11 @@ describe('Consentimiento y envío a revisión', () => {
     expect(err).toMatchObject({
       statusCode: 409,
       code: 'CONSENTIMIENTO_INCOMPLETO',
-      datos: { faltan: ['TEST-Alumno A2', 'TEST-Alumno A3'] },
+      message: 'Faltan aprobaciones del equipo: van 1 de 3 y se necesitan 2.',
+      datos: { aprobacion: { aprobadas: 1, integrantes: 3, necesarias: 2, suficiente: false } },
     });
-    // Solo nombres: ni correos ni ids.
-    expect(JSON.stringify((err as { datos: unknown }).datos)).not.toMatch(/@|\d{9}/);
+    // Ni nombres, ni correos, ni códigos.
+    expect(JSON.stringify((err as { datos: unknown }).datos)).not.toMatch(/TEST-|@|\d{9}/);
   });
 
   it('no se puede enviar una ficha incompleta', async () => {
@@ -201,16 +201,17 @@ describe('Consentimiento y envío a revisión', () => {
     expect((await listarRevisiones(admin())).map((f) => f.id_ficha)).toContain(id);
   });
 
-  it('un integrante que entra después también tiene que consentir', async () => {
+  it('un integrante que entra después cuenta en la mayoría al aprobar', async () => {
     const id = await fichaEnRevision();
     await pool.query(
       `INSERT INTO project_members (id_proyecto, codigo_alumno)
-       SELECT id_proyecto, $1 FROM vitrina_fichas WHERE id_ficha = $2`,
-      [CODES.A3, id],
+       SELECT id_proyecto, unnest($1::text[]) FROM vitrina_fichas WHERE id_ficha = $2`,
+      [[CODES.A3, CODES.A4], id],
     );
     await expect(aprobarFicha(id, mentor1())).rejects.toMatchObject({
       code: 'CONSENTIMIENTO_INCOMPLETO',
-      datos: { faltan: ['TEST-Alumno A3'] },
+      // 2 de 4 ya no es mayoría.
+      datos: { aprobacion: { aprobadas: 2, integrantes: 4, necesarias: 3, suficiente: false } },
     });
   });
 });
@@ -261,7 +262,7 @@ describe('Aprobación y rechazo', () => {
   });
 });
 
-describe('Revocar el consentimiento', () => {
+describe('Retirar la aprobación cuando se pierde la mayoría', () => {
   it('con la ficha publicada la regresa a borrador y deja de ser pública', async () => {
     const { id, slug } = await fichaPublicada();
     await expect(obtenerFichaPublica(slug)).resolves.toMatchObject({ slug });
@@ -283,7 +284,7 @@ describe('Revocar el consentimiento', () => {
     expect(await estadoDe(id)).toBe('borrador');
   });
 
-  it('concurrencia: revocar y aprobar a la vez nunca deja publicada una ficha sin consentimiento', async () => {
+  it('concurrencia: revocar y aprobar a la vez nunca deja publicada una ficha sin mayoría', async () => {
     for (let ronda = 0; ronda < 5; ronda++) {
       ({ ids } = await sembrarUsuarios());
       idM1 = ids[CODES.M1];
@@ -427,9 +428,9 @@ describe('Historial de consentimientos', () => {
 
     const eventos = await eventosDe(id);
     expect(eventos).toEqual([
-      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v2' },
-      { id_usuario: a1, accion: 'revocado', version_texto: '2026-12-v2' },
-      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v2' },
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v3' },
+      { id_usuario: a1, accion: 'revocado', version_texto: '2026-12-v3' },
+      { id_usuario: a1, accion: 'otorgado', version_texto: '2026-12-v3' },
     ]);
     const vigente = await pool.query<{ revocado_en: Date | null }>(
       `SELECT revocado_en FROM consentimientos WHERE id_ficha = $1 AND id_usuario = $2`,
@@ -445,8 +446,8 @@ describe('Historial de consentimientos', () => {
     fijarVersionAvisoParaPruebas('2027-01-v2');
     await quitarConsentimiento(ids[CODES.A1]);
     expect((await eventosDe(id)).map((e) => [e.accion, e.version_texto])).toEqual([
-      ['otorgado', '2026-12-v2'],
-      ['revocado', '2026-12-v2'],
+      ['otorgado', '2026-12-v3'],
+      ['revocado', '2026-12-v3'],
     ]);
   });
 
@@ -560,10 +561,10 @@ describe('Historial de consentimientos', () => {
   });
 });
 
-describe('Retiro', () => {
-  it('el equipo puede retirar su ficha y retomarla como borrador', async () => {
+describe('Retiro (coordinación)', () => {
+  it('la coordinación la retira y el equipo la retoma como borrador', async () => {
     const { id, slug } = await fichaPublicada();
-    await retirarMiFicha(ids[CODES.A1], 'Ya no queremos mostrarla');
+    await accionCoordinacion(id, 'retirar', null, admin());
     expect(await estadoDe(id)).toBe('retirada');
     await expect(obtenerFichaPublica(slug)).rejects.toMatchObject({ statusCode: 404 });
     await guardarMiFicha(ids[CODES.A1], await fichaCompleta());

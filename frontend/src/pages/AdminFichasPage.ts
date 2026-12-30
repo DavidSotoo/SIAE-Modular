@@ -35,7 +35,7 @@ export class AdminFichasPage {
       <div class="section-header section-header--con-accion">
         <div>
           <h1>Fichas de la vitrina</h1>
-          <p>Las fichas de los equipos las aprueba su mentor. Aquí puedes retirarlas, destacarlas y cargar proyectos históricos.</p>
+          <p>Las fichas de los equipos se publican con la aprobación de la mayoría del equipo y el visto bueno de su mentor o de la coordinación. Aquí puedes retirarlas, destacarlas y cargar proyectos históricos.</p>
         </div>
         <button type="button" class="btn btn--primary" id="btn-historico">
           <span class="material-symbols-outlined" aria-hidden="true">history_edu</span> Cargar histórico
@@ -136,7 +136,7 @@ export class AdminFichasPage {
               ? ''
               : `<button type="button" class="btn btn--ghost btn--sm" data-historial="${f.id_ficha}">
                    <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
-                   Consentimientos<span class="sr-only"> de ${nombre}</span>
+                   Aprobaciones<span class="sr-only"> de ${nombre}</span>
                  </button>`
           }
           ${publicada && !f.destacado ? boton('destacar', 'Destacar', 'star') : ''}
@@ -147,7 +147,7 @@ export class AdminFichasPage {
       </tr>`;
   }
 
-  // ─── Historial de consentimientos ────────────────────────────────────────
+  // ─── Historial de aprobaciones ────────────────────────────────────────
 
   /** Abre (o cambia) la sección del historial de una ficha y le pasa el foco. */
   private async abrirHistorial(id: number): Promise<void> {
@@ -157,13 +157,13 @@ export class AdminFichasPage {
     sec.hidden = false;
     sec.innerHTML = `
       <div class="panel-fotos__cabecera">
-        <h2 id="titulo-historial" tabindex="-1">Historial de consentimientos</h2>
+        <h2 id="titulo-historial" tabindex="-1">Historial de aprobaciones</h2>
         <button type="button" class="btn btn--icon" data-cerrar-historial>
-          <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar historial de consentimientos</span>
+          <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar historial de aprobaciones</span>
         </button>
       </div>
-      <p class="text-muted"><strong>${escapeHtml(f.nombre)}</strong>. Cada vez que alguien otorga o revoca
-        queda registrado y no se puede modificar. Incluye a quien ya no es integrante.</p>
+      <p class="text-muted"><strong>${escapeHtml(f.nombre)}</strong>. Cada vez que alguien aprueba la ficha o
+        retira su aprobación queda registrado y no se puede modificar. Incluye a quien ya no es integrante.</p>
       <div id="historial-contenido" aria-live="polite"></div>`;
     sec.querySelector('[data-cerrar-historial]')!.addEventListener('click', () => {
       sec.hidden = true;
@@ -202,14 +202,14 @@ export class AdminFichasPage {
         <div class="state-empty">
           <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
           <div class="state-empty__title">Sin movimientos</div>
-          <div class="state-empty__msg">Nadie del equipo ha otorgado ni revocado su consentimiento todavía.</div>
+          <div class="state-empty__msg">Nadie del equipo ha aprobado la ficha todavía.</div>
         </div>`;
       return;
     }
     cont.innerHTML = `
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="caption-historial">
         <table class="table">
-          <caption id="caption-historial">Consentimientos de ${escapeHtml(f.nombre)}, del más antiguo al más reciente</caption>
+          <caption id="caption-historial">Aprobaciones de ${escapeHtml(f.nombre)}, del más antiguo al más reciente</caption>
           <thead>
             <tr>
               <th scope="col">Integrante</th>
@@ -224,7 +224,7 @@ export class AdminFichasPage {
             <tr>
               <th scope="row">${escapeHtml(e.nombre)}</th>
               <td><span class="badge ${e.accion === 'otorgado' ? 'badge--aceptada' : 'badge--rechazada'}">${
-                e.accion === 'otorgado' ? 'Otorgó' : 'Revocó'
+                e.accion === 'otorgado' ? 'Aprobó' : 'Retiró su aprobación'
               }</span></td>
               <td>${escapeHtml(e.version_texto)}</td>
               <td>${formatearFechaHora(e.creado_en)}</td>

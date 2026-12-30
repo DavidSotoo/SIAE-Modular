@@ -8,6 +8,41 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2026-12-29 — La ficha se publica con la mayoría del equipo; fin del retiro público de fotos
+
+**Rama:** `feat/aprobacion-por-mayoria` (desde `main`). **Sin migración.**
+Detalle en `docs/notificaciones.md` («Aprobación del equipo por mayoría») y
+`docs/despliegue.md` (6 quinquies).
+
+- **Qué se identificó:** bastaba con que una persona no respondiera para que un
+  equipo no pudiera publicar, y cualquier visitante podía ocultar una foto sin
+  que nadie lo revisara antes.
+- **Mayoría:** una sola función (`aprobacionEquipo.service`) cuenta las
+  aprobaciones vigentes; la usan envío, mentor, retiro, ingreso de integrantes
+  y las dos vistas. La ficha muestra a **todos**, aunque alguien no apruebe, y
+  el aviso `2026-12-v3` lo dice. Retirar una aprobación solo la baja si se
+  pierde la mayoría, y el diálogo lo avisa antes de confirmar.
+- **«Retirar ficha» del equipo se quitó:** que una persona sola la retirara
+  contradecía la mayoría. Para cambiarla, el equipo retira aprobaciones. La
+  coordinación conserva su acción.
+- **Integrantes nuevos:** quien se une a un equipo con ficha en revisión o
+  publicada confirma antes que su nombre aparecerá (409 sin la confirmación).
+  Al entrar se vuelve a contar la mayoría.
+- **Concurrencia:** mismo orden de bloqueo en todos los flujos (proyecto →
+  ficha → usuarios), con pruebas de dos retiros a la vez, retiro contra visto
+  bueno del mentor, e ingreso contra ambos.
+- **Fotos:** se quitaron el botón, el diálogo, la ruta (404) y los límites por
+  IP y por evento. `RETIRO_IP_SALT` ya no se necesita. La galería dice a quién
+  acudir (`CONTACTO_RETIRO_FOTO` en `constants.ts`). Moderación gana la pestaña
+  Aprobadas con buscador, para encontrar la foto que alguien pida quitar.
+- **Nombres internos:** tablas, rutas y códigos siguen diciendo
+  "consentimiento": el historial es solo de inserción y renombrar arriesga sin
+  aportar.
+- **Sin uso, no se borran aquí:** la tabla `retiro_solicitudes` (solo la
+  limpieza borra lo que quede) y la columna `media.retiro_solicitado_en`.
+- **Resultado:** 475 pruebas de backend, 65 de frontend y 222 e2e en verde (el flujo
+  completo con un equipo de tres, con axe, en escritorio y a 390 px).
+
 ## 2026-12-23 — Consentimiento por contenido (issue #36)
 
 **Rama:** `feat/consentimiento-por-contenido` (desde `main`). **Migración 012**.

@@ -12,8 +12,6 @@ export interface FotoVisor {
 
 export interface OpcionesLightbox {
   fotos: FotoVisor[];
-  /** Si se pasa, el visor muestra "Solicitar retiro" para la foto actual. */
-  alSolicitarRetiro?: (indice: number) => void;
 }
 
 export class Lightbox {
@@ -36,13 +34,6 @@ export class Lightbox {
           Foto <span data-actual></span> de <span data-total></span>
         </h2>
         <div class="lightbox__acciones">
-          ${
-            this.opts.alSolicitarRetiro
-              ? `<button type="button" class="btn btn--ghost btn--sm lightbox__btn" data-retiro>
-                   <span class="material-symbols-outlined" aria-hidden="true">flag</span> Solicitar retiro
-                 </button>`
-              : ''
-          }
           <button type="button" class="btn btn--icon lightbox__btn" data-cerrar>
             <span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">Cerrar visor</span>
           </button>
@@ -63,11 +54,6 @@ export class Lightbox {
     d.querySelector('[data-cerrar]')!.addEventListener('click', () => this.cerrar());
     d.querySelector('[data-prev]')!.addEventListener('click', () => this.mover(-1));
     d.querySelector('[data-next]')!.addEventListener('click', () => this.mover(1));
-    d.querySelector('[data-retiro]')?.addEventListener('click', () => {
-      const i = this.indice;
-      this.cerrar();
-      this.opts.alSolicitarRetiro?.(i);
-    });
     // Clic en el fondo oscuro (fuera de la foto y los controles) cierra.
     d.addEventListener('click', (e) => {
       if (e.target === d) this.cerrar();
@@ -84,11 +70,6 @@ export class Lightbox {
       if (this.disparador && document.contains(this.disparador)) this.disparador.focus();
     });
     return d;
-  }
-
-  /** Reemplaza la lista (p. ej. tras retirar una foto). */
-  setFotos(fotos: FotoVisor[]): void {
-    this.opts.fotos = fotos;
   }
 
   abrir(indice: number, disparador?: HTMLElement): void {
