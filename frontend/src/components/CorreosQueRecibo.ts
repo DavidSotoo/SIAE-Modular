@@ -9,6 +9,7 @@ import {
   type PreferenciaCorreo,
   type TipoNotificacion,
 } from '../services/notificacion.service.js';
+import { CORREO_CONTACTO } from '../constants.js';
 import { mensajeDeError } from '../services/errorMessages.js';
 import { showToast } from './Toast.js';
 
@@ -123,7 +124,9 @@ export async function montarCorreosQueRecibo(destino: HTMLElement): Promise<void
     `<h2 class="pv-card-title" id="${ID_CORREOS_QUE_RECIBO}-titulo">` +
     '<span class="material-symbols-outlined" aria-hidden="true">mail</span>Correos que recibo</h2>' +
     '<p class="correos-recibo__intro">Elige qué avisos te llegan también por correo. ' +
-    'En la campana de avisos los verás siempre.</p>';
+    'En la campana de avisos los verás siempre.</p>' +
+    '<p class="correos-recibo__intro">Si no ves nuestros correos, revisa Spam y agrega ' +
+    `<span class="correos-recibo__direccion">${CORREO_CONTACTO}</span> a tus contactos.</p>`;
   destino.innerHTML = encabezado + '<p class="correos-recibo__intro" role="status">Cargando…</p>';
 
   let preferencias: PreferenciaCorreo[];

@@ -125,7 +125,10 @@ Cron diario ──► GET /api/interno/mantenimiento-diario ──► bandeja + 
 - **Preferencias:** 11 tipos con correo, en dos grupos de "Correos que
   recibo" (Protocolo y asesoría; Vitrina). Sin fila = correo activo. Con el
   correo apagado, o sin dirección en `users`, la fila queda `omitido`; el
-  aviso de la app sí se crea.
+  aviso de la app sí se crea. La sección pide revisar Spam y agregar el
+  remitente a contactos; la dirección sale de `CORREO_CONTACTO`
+  (`frontend/src/constants.ts`) y debe coincidir con `EMAIL_FROM`: si cambia
+  la cuenta, se cambian las dos.
 - **Limpieza diaria:** avisos leídos de más de 180 días; correos enviados,
   fallidos u omitidos de más de 90.
 - **Privacidad:** la dirección no se guarda en `correos_salida` (se lee de

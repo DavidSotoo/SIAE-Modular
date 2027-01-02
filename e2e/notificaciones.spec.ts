@@ -319,6 +319,11 @@ for (const movil of [false, true]) {
           await esperarCarga(page);
           const seccion = page.getByRole('region', { name: 'Correos que recibo' });
           await expect(seccion).toBeVisible();
+          await expect(
+            seccion.getByText(
+              'Si no ves nuestros correos, revisa Spam y agrega siaumodular@gmail.com a tus contactos.',
+            ),
+          ).toBeVisible();
           const interruptores = seccion.getByRole('switch');
           await expect(interruptores).toHaveCount(11);
           for (const i of await interruptores.all()) await expect(i).toBeChecked();
@@ -367,6 +372,12 @@ for (const movil of [false, true]) {
               .getByRole('switch', { name: 'Ficha publicada' }),
           ).not.toBeChecked();
 
+          if (clave === 'alumnaConProyecto') {
+            await page.getByRole('region', { name: 'Correos que recibo' }).screenshot({
+              path: `test-results/capturas/correos-que-recibo-${movil ? '390' : 'escritorio'}-claro.png`,
+            });
+          }
+
           await page.locator('#btn-theme').evaluate((b) => (b as HTMLButtonElement).click());
           await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
           // Se recarga con el tema ya guardado: auditar durante la transición
@@ -379,7 +390,7 @@ for (const movil of [false, true]) {
           await auditarAccesibilidad();
           if (clave === 'alumnaConProyecto') {
             await page.getByRole('region', { name: 'Correos que recibo' }).screenshot({
-              path: `test-results/capturas/correos-que-recibo-${movil ? '390' : 'escritorio'}.png`,
+              path: `test-results/capturas/correos-que-recibo-${movil ? '390' : 'escritorio'}-oscuro.png`,
             });
           }
           await borrarAvisos(sesionDe(clave).user.id);
