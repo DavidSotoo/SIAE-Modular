@@ -6,8 +6,10 @@ import pg from 'pg';
 import { E2E, EVENTOS_E2E, MOTIVO_RETIRO_E2E, VITRINA_E2E } from './entorno.js';
 import { test, expect, esperarCarga } from './fixtures.js';
 
+const CORREO_CONTACTO = 'siaumodular@gmail.com';
 const CONTACTO_RETIRO =
-  'Para pedir que se quite una foto, acude a la coordinación de proyectos modulares.';
+  `Para pedir que se quite una foto, escribe al equipo de SIAE-Modular a ${CORREO_CONTACTO} ` +
+  'o acude a la coordinación de proyectos modulares.';
 
 test.describe('visitante sin sesion', () => {
   test('ve la lista, abre un evento y navega la galeria con el teclado', async ({ page }) => {
@@ -72,6 +74,10 @@ test.describe('visitante sin sesion', () => {
     ]) {
       await page.goto(ruta);
       await expect(page.getByText(CONTACTO_RETIRO)).toBeVisible();
+      await expect(page.getByRole('link', { name: CORREO_CONTACTO })).toHaveAttribute(
+        'href',
+        `mailto:${CORREO_CONTACTO}`,
+      );
       await expect(page.getByRole('button', { name: /retiro/i })).toHaveCount(0);
       await page.locator('.galeria__abrir').first().click();
       const visor = page.getByRole('dialog');
@@ -84,6 +90,35 @@ test.describe('visitante sin sesion', () => {
     await expect(page.getByText('Este evento todavía no tiene fotos publicadas.')).toBeVisible();
     await expect(page.getByText(CONTACTO_RETIRO)).toHaveCount(0);
   });
+
+  for (const tema of ['light', 'dark'] as const) {
+    test(`el contacto para quitar fotos cabe a 390 px (${tema === 'light' ? 'claro' : 'oscuro'})`, async ({
+      page,
+      auditarAccesibilidad,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: tema });
+      for (const [nombre, ruta] of [
+        ['evento', `/eventos/${EVENTOS_E2E.pasado.slug}`],
+        ['proyecto', `/vitrina/proyectos/${VITRINA_E2E.historico.slug}`],
+      ]) {
+        await page.goto(ruta);
+        await esperarCarga(page);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', tema);
+        const contacto = page.getByText(CONTACTO_RETIRO);
+        await contacto.scrollIntoViewIfNeeded();
+        await expect(contacto).toBeVisible();
+        const desborde = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(desborde, 'scroll horizontal en la página').toBeLessThanOrEqual(0);
+        await auditarAccesibilidad();
+        await page.screenshot({
+          path: `test-results/capturas/contacto-foto-${nombre}-390-${tema}.png`,
+        });
+      }
+    });
+  }
 
   test('un evento que no existe muestra su estado de no encontrado', async ({ page }) => {
     await page.goto('/eventos/no-existe-este-evento');

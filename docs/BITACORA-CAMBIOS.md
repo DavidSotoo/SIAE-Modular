@@ -8,6 +8,21 @@ evaluaron, qué se decidió y qué resultado se midió.
 
 ---
 
+## 2027-01-02 — Correo de contacto en fotos públicas y en "Correos que recibo"
+
+**Rama:** `feat/correo-de-contacto` (desde `main`). Solo textos del frontend;
+sin migración ni variables nuevas.
+
+- **Qué se identificó:** para pedir que se quite una foto solo se ofrecía
+  acudir a la coordinación, y nada decía qué hacer si los avisos caen en Spam.
+- **Decisión:** la dirección vive en `CORREO_CONTACTO` (`constants.ts`), que
+  debe coincidir con `EMAIL_FROM`. Bajo las fotos es un enlace `mailto`
+  siempre subrayado; en Mi Perfil es texto, porque se agrega a contactos.
+- **Pendiente, con la coordinación:** el aviso de la ficha
+  (`ficha.service.ts`) sigue diciendo solo que se acuda a la coordinación.
+- **Resultado:** 65 pruebas de frontend y 224 e2e en verde, con axe a 390 px en
+  claro y oscuro.
+
 ## 2026-12-29 — La ficha se publica con la mayoría del equipo; fin del retiro público de fotos
 
 **Rama:** `feat/aprobacion-por-mayoria` (desde `main`). **Sin migración.**

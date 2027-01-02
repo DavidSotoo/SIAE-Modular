@@ -168,6 +168,11 @@ a {
 a:hover {
   text-decoration: underline;
 }
+/* Correo dentro de un párrafo: subrayado, para no distinguirlo solo por color. */
+.enlace-correo {
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
 
 /* Permite saltarse el menu al navegar con teclado. Solo aparece al enfocarlo. */
 .skip-link {
@@ -3451,6 +3456,9 @@ html:not(.iconos-listos) .material-symbols-outlined {
 .correos-recibo__intro {
   color: var(--color-on-surface-variant);
   margin-bottom: var(--sp-4);
+}
+.correos-recibo__direccion {
+  overflow-wrap: anywhere;
 }
 .correos-recibo__grupo {
   border: none;
